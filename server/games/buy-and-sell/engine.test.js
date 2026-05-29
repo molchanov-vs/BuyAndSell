@@ -1,6 +1,30 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createBuyAndSellBotController } from './bots.js';
 import { createBuyAndSellGame, normalizeSettings, normalizeSettingsConfig } from './engine.js';
+
+function createQueuedTimers() {
+  const queue = [];
+  return {
+    setTimer(callback) {
+      queue.push(callback);
+      return callback;
+    },
+    clearTimer(callback) {
+      const index = queue.indexOf(callback);
+      if (index >= 0) queue.splice(index, 1);
+    },
+    runAll(limit = 200) {
+      let count = 0;
+      while (queue.length) {
+        if (count >= limit) throw new Error('Queued timers did not settle');
+        const callback = queue.shift();
+        callback();
+        count += 1;
+      }
+    }
+  };
+}
 
 test('normalizes training settings to a valid buyer seller range', () => {
   assert.deepEqual(normalizeSettings({ roundsTotal: 9, buyerMax: 3, sellerMin: 5, dealSeconds: 999 }), {
@@ -161,4 +185,84 @@ test('odd player becomes observer for the training round', () => {
   assert.equal(extraState.me.role, 'observer');
   assert.equal(extraState.pair, null);
   assert.equal(extraState.progress.unpairedCount, 1);
+});
+
+test('bot controller seeds 10 buy/sell pairs for simulation', () => {
+  const game = createBuyAndSellGame();
+  const bots = createBuyAndSellBotController({ game });
+
+  const result = bots.addBots({ pairs: 10 });
+  assert.equal(result.ok, true);
+  assert.equal(result.addedCount, 20);
+
+  const lobbyState = game.publicStateForTeacher();
+  assert.equal(lobbyState.playerCount, 20);
+  assert.equal(lobbyState.players.every((player) => player.isBot), true);
+
+  assert.equal(game.start().ok, true);
+  const teacherState = game.publicStateForTeacher();
+  assert.equal(teacherState.pairs.length, 10);
+  assert.equal(teacherState.pairs.every((pair) => pair.buyer.isBot && pair.seller.isBot), true);
+});
+
+test('enabled bots randomly offer prices and settle all bot pairs', () => {
+  const game = createBuyAndSellGame();
+  const timers = createQueuedTimers();
+  let bots;
+  bots = createBuyAndSellBotController({
+    game,
+    random: () => 0.5,
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+    settings: {
+      acceptProbability: 1,
+      minActionDelayMs: 0,
+      maxActionDelayMs: 0
+    },
+    onStateChange: () => bots.handleStateChanged()
+  });
+
+  assert.equal(bots.addBots({ pairs: 10 }).ok, true);
+  assert.equal(game.start().ok, true);
+  bots.setEnabled(true);
+  bots.handleStateChanged();
+  timers.runAll();
+
+  const teacherState = game.publicStateForTeacher();
+  assert.equal(teacherState.phase, 'result');
+  assert.equal(teacherState.round.result.totalPairs, 10);
+  assert.equal(teacherState.round.result.completedPairs, 10);
+  assert.equal(teacherState.round.result.averagePrice, 8);
+});
+
+test('bot auto-advance can run a full multi-round simulation', () => {
+  const game = createBuyAndSellGame();
+  const timers = createQueuedTimers();
+  let bots;
+  bots = createBuyAndSellBotController({
+    game,
+    random: () => 0.5,
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+    settings: {
+      acceptProbability: 1,
+      minActionDelayMs: 0,
+      maxActionDelayMs: 0,
+      autoAdvanceDelayMs: 0
+    },
+    onStateChange: () => bots.handleStateChanged()
+  });
+
+  game.updateSettings({ roundsTotal: 2 });
+  assert.equal(bots.addBots({ pairs: 1 }).ok, true);
+  assert.equal(game.start().ok, true);
+  bots.setEnabled(true);
+  bots.setAutoAdvance(true);
+  bots.handleStateChanged();
+  timers.runAll();
+
+  const teacherState = game.publicStateForTeacher();
+  assert.equal(teacherState.phase, 'game_over');
+  assert.equal(teacherState.history.length, 2);
+  assert.equal(teacherState.history.every((round) => round.completedPairs === 1), true);
 });

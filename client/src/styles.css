@@ -756,6 +756,41 @@ label {
   gap: 10px;
 }
 
+.botPanel {
+  display: grid;
+  gap: 14px;
+}
+
+.botMetrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.botActions button {
+  min-height: 46px;
+  padding: 10px;
+}
+
+.botLastAction {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(164, 194, 196, 0.1);
+}
+
+.botLastAction span {
+  color: #a4c2c4;
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.botLastAction strong {
+  line-height: 1.3;
+}
+
 .confirmOverlay {
   position: fixed;
   inset: 0;
@@ -857,6 +892,11 @@ label {
   border: 1px solid rgba(239, 100, 97, 0.38);
 }
 
+.rosterItem.bot {
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  background: rgba(56, 189, 248, 0.1);
+}
+
 .dashboardScreen {
   min-height: 100vh;
   padding: 36px;
@@ -931,6 +971,292 @@ label {
   align-items: end;
 }
 
+.dashboardResultsScreen {
+  align-items: start;
+}
+
+.richDashboard {
+  width: min(100%, 1560px);
+  gap: 18px;
+}
+
+.dashboardHero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 18px;
+  align-items: end;
+}
+
+.dashboardHero h1 {
+  margin-bottom: 8px;
+}
+
+.dashboardSubline {
+  margin-bottom: 0;
+  color: #b8d7d8;
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.winnerPanel,
+.dashboardKpi,
+.dashboardBlock {
+  border: 1px solid rgba(164, 194, 196, 0.18);
+  border-radius: 8px;
+  background: rgba(8, 24, 39, 0.72);
+}
+
+.winnerPanel {
+  display: grid;
+  gap: 8px;
+  padding: 18px;
+  background:
+    linear-gradient(135deg, rgba(34, 197, 94, 0.18), rgba(56, 189, 248, 0.1)),
+    rgba(8, 24, 39, 0.76);
+}
+
+.winnerPanel span,
+.dashboardKpi span,
+.dealHighlight span,
+.marketMetricList span {
+  color: #a4c2c4;
+  font-size: 13px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.winnerPanel strong {
+  font-size: 34px;
+  line-height: 1;
+}
+
+.winnerPanel small,
+.dashboardKpi small,
+.dealHighlight small {
+  color: #b8d7d8;
+  font-weight: 800;
+}
+
+.dashboardKpiGrid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.dashboardKpi {
+  display: grid;
+  gap: 8px;
+  min-height: 128px;
+  padding: 16px;
+}
+
+.dashboardKpi strong {
+  font-size: 34px;
+  line-height: 1;
+}
+
+.dashboardBlock {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: 18px;
+}
+
+.dashboardPrimaryGrid,
+.dashboardSecondaryGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.leaderboardRows,
+.distributionRows {
+  display: grid;
+  gap: 10px;
+}
+
+.leaderboardRow {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) 76px;
+  gap: 12px;
+  align-items: center;
+}
+
+.rankBadge {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #bae6fd;
+  font-weight: 900;
+}
+
+.leaderboardPlayer {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.leaderboardPlayer strong,
+.distributionRow span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.leaderboardPlayer span {
+  color: #a4c2c4;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.leaderboardRail,
+.distributionRail {
+  height: 12px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgba(164, 194, 196, 0.13);
+}
+
+.leaderboardFill,
+.distributionFill {
+  height: 100%;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #38bdf8, #22c55e);
+}
+
+.profitValue {
+  color: #bbf7d0;
+  text-align: right;
+  font-size: 22px;
+}
+
+.distributionRows {
+  max-height: 430px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.distributionRow {
+  display: grid;
+  grid-template-columns: minmax(92px, 150px) minmax(0, 1fr) 52px;
+  gap: 10px;
+  align-items: center;
+}
+
+.distributionRow span {
+  color: #dbeeed;
+  font-weight: 800;
+}
+
+.distributionRow strong {
+  color: #bbf7d0;
+  text-align: right;
+}
+
+.capitalBlock {
+  min-height: 330px;
+}
+
+.chartMax {
+  color: #bbf7d0;
+  font-size: 20px;
+}
+
+.capitalChartWrap {
+  display: grid;
+  gap: 12px;
+}
+
+.capitalChart {
+  width: 100%;
+  height: 230px;
+  border-radius: 8px;
+  background: rgba(164, 194, 196, 0.08);
+}
+
+.chartGridLine {
+  stroke: rgba(164, 194, 196, 0.18);
+  stroke-width: 0.4;
+}
+
+.chartRoundLine {
+  stroke: rgba(164, 194, 196, 0.1);
+  stroke-width: 0.32;
+}
+
+.chartLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.chartLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #dbeeed;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.chartLegend i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.highlightGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dealHighlight {
+  display: grid;
+  gap: 7px;
+  min-height: 116px;
+  padding: 14px;
+  border-radius: 8px;
+  background: rgba(164, 194, 196, 0.1);
+}
+
+.dealHighlight strong {
+  color: #bbf7d0;
+  font-size: 30px;
+  line-height: 1;
+}
+
+.roleSplitBar {
+  height: 28px;
+  display: flex;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgba(164, 194, 196, 0.13);
+}
+
+.marketMetricList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.marketMetricList div {
+  display: grid;
+  gap: 6px;
+  padding: 13px;
+  border-radius: 8px;
+  background: rgba(164, 194, 196, 0.1);
+}
+
+.marketMetricList strong {
+  font-size: 24px;
+  line-height: 1;
+}
+
 @media (max-width: 900px) {
   .shell,
   .teacherScreen,
@@ -952,7 +1278,10 @@ label {
   .dealGrid,
   .teacherGrid,
   .dashboardJoin,
-  .dashboardTopline {
+  .dashboardTopline,
+  .dashboardHero,
+  .dashboardPrimaryGrid,
+  .dashboardSecondaryGrid {
     grid-template-columns: 1fr;
   }
 
@@ -960,6 +1289,9 @@ label {
   .teacherStats,
   .analyticsStats,
   .analyticsGrid,
+  .dashboardKpiGrid,
+  .highlightGrid,
+  .marketMetricList,
   .dashboardAnalytics .analyticsStats,
   .dashboardAnalytics .analyticsGrid {
     grid-template-columns: 1fr;

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node server/platform/freePort.js",
     "dev": "node server/index.js",
     "test": "node --test",
     "build": "npm install --prefix client && npm run build --prefix client"

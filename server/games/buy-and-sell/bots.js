@@ -1,0 +1,352 @@
+import { PHASES } from './engine.js';
+
+const DEFAULT_TARGET_PAIRS = 10;
+const MAX_BOT_PAIRS = 30;
+const BOT_ID_PREFIX = 'bot-player-';
+
+const DEFAULT_BOT_SETTINGS = {
+  acceptProbability: 0.72,
+  minActionDelayMs: 450,
+  maxActionDelayMs: 1400,
+  autoAdvanceDelayMs: 1200
+};
+
+function clampInteger(value, min, max) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return min;
+  return Math.max(min, Math.min(max, Math.round(number)));
+}
+
+function normalizeTargetPairs(value) {
+  return clampInteger(value ?? DEFAULT_TARGET_PAIRS, 1, MAX_BOT_PAIRS);
+}
+
+function randomInteger(min, max, random) {
+  const low = Math.ceil(min);
+  const high = Math.floor(max);
+  if (high <= low) return low;
+  return low + Math.floor(random() * (high - low + 1));
+}
+
+function actionDelay(settings, random) {
+  const min = Math.max(0, settings.minActionDelayMs);
+  const max = Math.max(min, settings.maxActionDelayMs);
+  return randomInteger(min, max, random);
+}
+
+function botName(index) {
+  return `Бот ${String(index).padStart(2, '0')}`;
+}
+
+function botId(index) {
+  return `${BOT_ID_PREFIX}${String(index).padStart(2, '0')}`;
+}
+
+function playerName(players, playerId) {
+  return players.find((player) => player.id === playerId)?.name || 'Бот';
+}
+
+function botIndexFromPlayer(player) {
+  const idMatch = String(player.id || '').match(/^bot-player-(\d+)$/);
+  if (idMatch) return Number(idMatch[1]);
+  const nameMatch = String(player.name || '').match(/^Бот\s+(\d+)$/);
+  return nameMatch ? Number(nameMatch[1]) : null;
+}
+
+function nextBotIndex(players, reservedIndexes) {
+  const used = new Set(reservedIndexes);
+  for (const player of players) {
+    const index = botIndexFromPlayer(player);
+    if (Number.isFinite(index)) used.add(index);
+  }
+
+  let index = 1;
+  while (used.has(index)) index += 1;
+  return index;
+}
+
+function formatAction({ type, pairNumber, playerName: name, price, accepted }) {
+  if (type === 'offer') return `${name} предложил ${price} в паре ${pairNumber}`;
+  if (type === 'response') return `${name} ${accepted ? 'принял' : 'отклонил'} цену ${price} в паре ${pairNumber}`;
+  if (type === 'advance') return 'Боты перешли к следующему раунду';
+  if (type === 'game_over') return 'Боты завершили симуляцию';
+  return 'Боты сделали ход';
+}
+
+export function createBuyAndSellBotController({
+  game,
+  onStateChange = () => {},
+  onLog = () => {},
+  random = Math.random,
+  setTimer = globalThis.setTimeout,
+  clearTimer = globalThis.clearTimeout,
+  settings = {}
+} = {}) {
+  const botSettings = { ...DEFAULT_BOT_SETTINGS, ...settings };
+  const botPlayerIds = new Set();
+  const scheduledActions = new Map();
+  let enabled = false;
+  let autoAdvance = false;
+  let targetPairs = DEFAULT_TARGET_PAIRS;
+  let lastAction = null;
+
+  function currentState() {
+    return game.publicStateForTeacher();
+  }
+
+  function currentBotPlayers(state = currentState()) {
+    const players = state.players || [];
+    const bots = players.filter((player) => player.isBot || botPlayerIds.has(player.id));
+    botPlayerIds.clear();
+    for (const player of bots) {
+      botPlayerIds.add(player.id);
+    }
+    return bots;
+  }
+
+  function isBotPlayer(playerId, state = currentState()) {
+    if (!playerId) return false;
+    if (botPlayerIds.has(playerId)) return true;
+    return currentBotPlayers(state).some((player) => player.id === playerId);
+  }
+
+  function clearScheduledActions(prefixes = null) {
+    for (const [key, timer] of scheduledActions.entries()) {
+      if (!prefixes || prefixes.some((prefix) => key.startsWith(prefix))) {
+        clearTimer(timer);
+        scheduledActions.delete(key);
+      }
+    }
+  }
+
+  function scheduleAction(key, delayMs, callback) {
+    if (scheduledActions.has(key)) return;
+    const timer = setTimer(() => {
+      scheduledActions.delete(key);
+      callback();
+    }, delayMs);
+    scheduledActions.set(key, timer);
+  }
+
+  function recordAction(action, result = {}) {
+    lastAction = {
+      ...action,
+      ok: Boolean(result.ok),
+      error: result.error || null,
+      message: formatAction(action),
+      at: Date.now()
+    };
+    onLog(action.event || 'bot_action', { action: lastAction, result });
+  }
+
+  function addBots({ pairs = targetPairs } = {}) {
+    const state = currentState();
+    if (state.phase !== PHASES.LOBBY) {
+      return { error: 'Ботов можно добавлять только в лобби.' };
+    }
+
+    targetPairs = normalizeTargetPairs(pairs);
+    const targetPlayers = targetPairs * 2;
+    const existingBots = currentBotPlayers(state);
+    const players = state.players || [];
+    const reservedIds = new Set(players.map((player) => player.id));
+    const reservedNames = new Set(players.map((player) => player.name));
+    const reservedIndexes = new Set(existingBots.map(botIndexFromPlayer).filter(Number.isFinite));
+    const addedPlayers = [];
+
+    while (existingBots.length + addedPlayers.length < targetPlayers) {
+      const index = nextBotIndex(players, reservedIndexes);
+      reservedIndexes.add(index);
+      const playerId = botId(index);
+      const name = botName(index);
+      if (reservedIds.has(playerId) || reservedNames.has(name)) continue;
+
+      const result = game.addOrReconnectPlayer({ name, playerId, isBot: true });
+      if (result.error) return { error: result.error, addedPlayers };
+
+      reservedIds.add(playerId);
+      reservedNames.add(name);
+      botPlayerIds.add(result.player.id);
+      addedPlayers.push({ id: result.player.id, name: result.player.name });
+    }
+
+    return {
+      ok: true,
+      targetPairs,
+      targetPlayers,
+      addedCount: addedPlayers.length,
+      botCount: existingBots.length + addedPlayers.length,
+      addedPlayers
+    };
+  }
+
+  function clearBots() {
+    const state = currentState();
+    if (state.phase !== PHASES.LOBBY) {
+      return { error: 'Ботов можно убрать только в лобби.' };
+    }
+
+    clearScheduledActions();
+    const ids = currentBotPlayers(state).map((player) => player.id);
+    const result = game.removePlayers(ids);
+    if (!result.error) {
+      botPlayerIds.clear();
+      lastAction = null;
+    }
+    return result;
+  }
+
+  function setEnabled(value) {
+    enabled = Boolean(value);
+    if (!enabled) clearScheduledActions();
+    return publicState();
+  }
+
+  function setAutoAdvance(value) {
+    autoAdvance = Boolean(value);
+    if (!autoAdvance) clearScheduledActions(['advance:']);
+    return publicState();
+  }
+
+  function chooseOfferPrice(pair) {
+    return randomInteger(pair.sellerMin, pair.buyerMax, random);
+  }
+
+  function runOffer(pairId, roundNumber) {
+    const state = currentState();
+    if (state.phase !== PHASES.DECISION || state.isPaused || state.roundNumber !== roundNumber) return;
+
+    const pair = state.pairs.find((item) => item.id === pairId);
+    if (!pair || pair.currentOffer || pair.status !== 'waiting_offer' || !isBotPlayer(pair.turnPlayerId, state)) return;
+
+    const price = chooseOfferPrice(pair);
+    const result = game.submitOffer(pair.turnPlayerId, price);
+    recordAction({
+      event: 'bot_offer_price',
+      type: 'offer',
+      roundNumber,
+      pairId,
+      pairNumber: pair.number,
+      playerId: pair.turnPlayerId,
+      playerName: playerName(state.players, pair.turnPlayerId),
+      price
+    }, result);
+    onStateChange();
+  }
+
+  function runResponse(pairId, offerId, roundNumber) {
+    const state = currentState();
+    if (state.phase !== PHASES.DECISION || state.isPaused || state.roundNumber !== roundNumber) return;
+
+    const pair = state.pairs.find((item) => item.id === pairId);
+    const offer = pair?.currentOffer;
+    if (!pair || !offer || offer.id !== offerId || !isBotPlayer(offer.responderId, state)) return;
+
+    const accepted = random() < botSettings.acceptProbability;
+    const result = accepted
+      ? game.acceptOffer(offer.responderId)
+      : game.rejectOffer(offer.responderId);
+    recordAction({
+      event: accepted ? 'bot_offer_accepted' : 'bot_offer_rejected',
+      type: 'response',
+      roundNumber,
+      pairId,
+      pairNumber: pair.number,
+      playerId: offer.responderId,
+      playerName: playerName(state.players, offer.responderId),
+      price: offer.price,
+      accepted
+    }, result);
+    onStateChange();
+  }
+
+  function runAutoAdvance(roundNumber) {
+    const state = currentState();
+    if (state.phase !== PHASES.RESULT || state.roundNumber !== roundNumber) return;
+
+    const result = game.nextRound();
+    recordAction({
+      event: result.gameOver ? 'bot_simulation_finished' : 'bot_next_round',
+      type: result.gameOver ? 'game_over' : 'advance',
+      roundNumber
+    }, result);
+    onStateChange();
+  }
+
+  function handleStateChanged() {
+    const state = currentState();
+    currentBotPlayers(state);
+
+    if (!enabled) {
+      clearScheduledActions();
+      return;
+    }
+
+    if (state.phase !== PHASES.DECISION) clearScheduledActions(['offer:', 'response:']);
+    if (state.phase !== PHASES.RESULT) clearScheduledActions(['advance:']);
+
+    if (state.phase === PHASES.DECISION && !state.isPaused) {
+      for (const pair of state.pairs || []) {
+        if (pair.status === 'waiting_offer' && !pair.currentOffer && isBotPlayer(pair.turnPlayerId, state)) {
+          scheduleAction(
+            `offer:${state.roundNumber}:${pair.id}`,
+            actionDelay(botSettings, random),
+            () => runOffer(pair.id, state.roundNumber)
+          );
+        }
+
+        if (pair.status === 'offer_pending' && pair.currentOffer && isBotPlayer(pair.currentOffer.responderId, state)) {
+          scheduleAction(
+            `response:${state.roundNumber}:${pair.currentOffer.id}`,
+            actionDelay(botSettings, random),
+            () => runResponse(pair.id, pair.currentOffer.id, state.roundNumber)
+          );
+        }
+      }
+    }
+
+    if (state.phase === PHASES.RESULT && autoAdvance) {
+      scheduleAction(
+        `advance:${state.roundNumber}`,
+        botSettings.autoAdvanceDelayMs,
+        () => runAutoAdvance(state.roundNumber)
+      );
+    }
+  }
+
+  function resetRuntime() {
+    clearScheduledActions();
+    botPlayerIds.clear();
+    lastAction = null;
+    enabled = false;
+    autoAdvance = false;
+    targetPairs = DEFAULT_TARGET_PAIRS;
+  }
+
+  function publicState() {
+    const bots = currentBotPlayers();
+    return {
+      enabled,
+      autoAdvance,
+      targetPairs,
+      targetPlayers: targetPairs * 2,
+      maxPairs: MAX_BOT_PAIRS,
+      botCount: bots.length,
+      botPairs: Math.floor(bots.length / 2),
+      pendingActions: scheduledActions.size,
+      lastAction
+    };
+  }
+
+  return {
+    addBots,
+    clearBots,
+    handleStateChanged,
+    publicState,
+    resetRuntime,
+    setAutoAdvance,
+    setEnabled
+  };
+}
+
+export { DEFAULT_BOT_SETTINGS, DEFAULT_TARGET_PAIRS, MAX_BOT_PAIRS };

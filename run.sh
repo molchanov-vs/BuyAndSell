@@ -37,6 +37,9 @@ fi
 echo "Собираю клиент..."
 npm run build
 
+echo "Проверяю порт $PORT..."
+node server/platform/freePort.js "$PORT"
+
 LOCAL_IP=$(node -e "const os=require('node:os'); const nets=os.networkInterfaces(); for (const addresses of Object.values(nets)) for (const a of addresses || []) if (a.family === 'IPv4' && !a.internal) { console.log(a.address); process.exit(0); } console.log('localhost');")
 
 echo

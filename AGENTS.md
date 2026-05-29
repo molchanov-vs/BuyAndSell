@@ -98,6 +98,7 @@ Every server mutation that changes visible game state should broadcast a fresh `
 
 ## Local Network
 
+- Always run the classroom server on port `3000`. If port `3000` is occupied by a stale Node dev server, restart/stop that process and keep port `3000`; do not switch to a different port for normal handoff.
 - Keep `/api/info` or equivalent so the teacher panel can show a usable join URL or QR code.
 - If using `bonjour-service`, treat mDNS as a convenience, not the only connection method.
 - Always support direct IP access as a fallback.

@@ -1,4 +1,5 @@
 import { createBuyAndSellGame } from './engine.js';
+import { createBuyAndSellBotController } from './bots.js';
 import { isTeacherPasswordValid } from '../../platform/teacherAuth.js';
 import { createEventLogger } from '../../platform/eventLog.js';
 
@@ -16,9 +17,24 @@ export function attachBuyAndSellGame(io) {
     });
   }
 
+  const bots = createBuyAndSellBotController({
+    game,
+    onStateChange: emitState,
+    onLog: log
+  });
+
+  function publicStateForTeacher() {
+    return {
+      ...game.publicStateForTeacher(),
+      bots: bots.publicState()
+    };
+  }
+
   function emitState() {
+    bots.handleStateChanged();
+
     for (const socketId of teacherSockets) {
-      io.to(socketId).emit('state', game.publicStateForTeacher());
+      io.to(socketId).emit('state', publicStateForTeacher());
     }
 
     for (const socketId of dashboardSockets) {
@@ -81,7 +97,7 @@ export function attachBuyAndSellGame(io) {
       const settingsReload = game.reloadSettingsFromFile({ applyDefaults: false });
       teacherSockets.add(socket.id);
       log('teacher_joined', { socketId: socket.id, settingsReload });
-      socket.emit('state', game.publicStateForTeacher());
+      socket.emit('state', publicStateForTeacher());
     });
 
     socket.on('join_dashboard', () => {
@@ -146,8 +162,40 @@ export function attachBuyAndSellGame(io) {
     socket.on('teacher_reset', () => {
       if (!teacherSockets.has(socket.id)) return;
       log('teacher_reset_game');
+      bots.resetRuntime();
       game.reset();
       io.emit('session_reset', {});
+      emitState();
+    });
+
+    socket.on('teacher_bots_add', (payload = {}) => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = bots.addBots({ pairs: payload.pairs });
+      if (result.error) socket.emit('join_error', { message: result.error });
+      if (result.ok) bots.setEnabled(true);
+      log('teacher_bots_added', { payload, result });
+      emitState();
+    });
+
+    socket.on('teacher_bots_clear', () => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = bots.clearBots();
+      if (result.error) socket.emit('join_error', { message: result.error });
+      log('teacher_bots_cleared', { result });
+      emitState();
+    });
+
+    socket.on('teacher_bots_toggle', (payload = {}) => {
+      if (!teacherSockets.has(socket.id)) return;
+      const botState = bots.setEnabled(payload.enabled);
+      log('teacher_bots_toggled', { enabled: payload.enabled, botState });
+      emitState();
+    });
+
+    socket.on('teacher_bots_auto_advance', (payload = {}) => {
+      if (!teacherSockets.has(socket.id)) return;
+      const botState = bots.setAutoAdvance(payload.enabled);
+      log('teacher_bots_auto_advance_toggled', { enabled: payload.enabled, botState });
       emitState();
     });
 

@@ -123,6 +123,20 @@ function formatNumber(value) {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
+function formatCompactNumber(value) {
+  if (!Number.isFinite(value)) return '-';
+  if (Math.abs(value) >= 1000) return `${(value / 1000).toFixed(1)}k`;
+  return formatNumber(value);
+}
+
+function formatBotAction(action) {
+  if (!action) return 'Ходов еще не было';
+  const time = action.at
+    ? new Date(action.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : '';
+  return time ? `${time} · ${action.message}` : action.message;
+}
+
 function offerPrice(pair) {
   return pair?.firstOffer?.price ?? pair?.deal?.price ?? pair?.currentOffer?.price ?? null;
 }
@@ -184,6 +198,195 @@ function buildDecisionRows(history = [], limit = 12) {
     }))
     .reverse()
     .slice(0, limit);
+}
+
+function median(values = []) {
+  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2
+    ? sorted[middle]
+    : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function createPlayerMetric(player = {}) {
+  return {
+    id: player.id || player.name || `player-${Math.random().toString(16).slice(2)}`,
+    name: player.name || 'Игрок',
+    isBot: Boolean(player.isBot),
+    totalProfit: 0,
+    buyerProfit: 0,
+    sellerProfit: 0,
+    deals: 0,
+    buyerDeals: 0,
+    sellerDeals: 0,
+    roundWins: 0,
+    roundProfits: {}
+  };
+}
+
+function buildSessionAnalytics(history = [], players = []) {
+  const playerMap = new Map();
+  const rounds = [];
+  const deals = [];
+  let tradingVolume = 0;
+  let realizedSurplus = 0;
+  let possibleSurplus = 0;
+  let totalPairs = 0;
+  let completedDeals = 0;
+  let rejectedDeals = 0;
+  let noOfferPairs = 0;
+  let buyerProfit = 0;
+  let sellerProfit = 0;
+
+  function getPlayer(player = {}) {
+    const id = player.id || player.name;
+    if (!id) return createPlayerMetric(player);
+    if (!playerMap.has(id)) playerMap.set(id, createPlayerMetric(player));
+    const metric = playerMap.get(id);
+    metric.name = player.name || metric.name;
+    metric.isBot = metric.isBot || Boolean(player.isBot);
+    return metric;
+  }
+
+  for (const player of players || []) {
+    getPlayer(player);
+  }
+
+  for (const round of history || []) {
+    const roundNumber = round.roundNumber;
+    const roundProfits = new Map();
+    let roundVolume = 0;
+    let roundCompletedDeals = 0;
+    let roundPossibleSurplus = 0;
+    let roundRealizedSurplus = 0;
+
+    for (const pair of round.pairs || []) {
+      const buyer = getPlayer(pair.buyer);
+      const seller = getPlayer(pair.seller);
+      const pairSurplus = Number(pair.totalSurplus ?? pair.deal?.totalSurplus ?? 0);
+      possibleSurplus += pairSurplus;
+      roundPossibleSurplus += pairSurplus;
+      totalPairs += 1;
+
+      if (!pair.deal) {
+        if (pair.noDealReason === 'rejected') rejectedDeals += 1;
+        if (!Number.isFinite(offerPrice(pair))) noOfferPairs += 1;
+        continue;
+      }
+
+      const price = Number(pair.deal.price);
+      const buyerBenefit = Number(pair.deal.buyerBenefit || 0);
+      const sellerBenefit = Number(pair.deal.sellerBenefit || 0);
+      const dealSurplus = buyerBenefit + sellerBenefit;
+
+      completedDeals += 1;
+      roundCompletedDeals += 1;
+      tradingVolume += Number.isFinite(price) ? price : 0;
+      roundVolume += Number.isFinite(price) ? price : 0;
+      realizedSurplus += dealSurplus;
+      roundRealizedSurplus += dealSurplus;
+      buyerProfit += buyerBenefit;
+      sellerProfit += sellerBenefit;
+
+      buyer.totalProfit += buyerBenefit;
+      buyer.buyerProfit += buyerBenefit;
+      buyer.deals += 1;
+      buyer.buyerDeals += 1;
+      buyer.roundProfits[roundNumber] = (buyer.roundProfits[roundNumber] || 0) + buyerBenefit;
+
+      seller.totalProfit += sellerBenefit;
+      seller.sellerProfit += sellerBenefit;
+      seller.deals += 1;
+      seller.sellerDeals += 1;
+      seller.roundProfits[roundNumber] = (seller.roundProfits[roundNumber] || 0) + sellerBenefit;
+
+      roundProfits.set(buyer.id, (roundProfits.get(buyer.id) || 0) + buyerBenefit);
+      roundProfits.set(seller.id, (roundProfits.get(seller.id) || 0) + sellerBenefit);
+
+      deals.push({
+        id: `${roundNumber}-${pair.id}`,
+        roundNumber,
+        pairNumber: pair.number,
+        price,
+        buyer,
+        seller,
+        buyerBenefit,
+        sellerBenefit,
+        totalProfit: dealSurplus,
+        gap: Math.abs(buyerBenefit - sellerBenefit)
+      });
+    }
+
+    const winnerEntry = [...roundProfits.entries()]
+      .map(([playerId, profit]) => ({ player: playerMap.get(playerId), profit }))
+      .sort((a, b) => b.profit - a.profit || a.player.name.localeCompare(b.player.name, 'ru'))[0] || null;
+    if (winnerEntry?.player) winnerEntry.player.roundWins += 1;
+
+    rounds.push({
+      roundNumber,
+      completedDeals: roundCompletedDeals,
+      totalPairs: round.totalPairs || (round.pairs || []).length,
+      tradingVolume: roundVolume,
+      possibleSurplus: roundPossibleSurplus,
+      realizedSurplus: roundRealizedSurplus,
+      dealRate: (round.totalPairs || (round.pairs || []).length) > 0
+        ? roundCompletedDeals / (round.totalPairs || (round.pairs || []).length)
+        : 0,
+      winner: winnerEntry
+    });
+  }
+
+  const playerList = [...playerMap.values()]
+    .map((player) => {
+      let cumulative = 0;
+      const cumulativeByRound = rounds.map((round) => {
+        cumulative += player.roundProfits[round.roundNumber] || 0;
+        return {
+          roundNumber: round.roundNumber,
+          profit: player.roundProfits[round.roundNumber] || 0,
+          cumulative
+        };
+      });
+      return { ...player, cumulativeByRound };
+    })
+    .sort((a, b) => b.totalProfit - a.totalProfit || b.deals - a.deals || a.name.localeCompare(b.name, 'ru'));
+
+  const profits = playerList.map((player) => player.totalProfit);
+  const leader = playerList[0] || null;
+  const lastPlayer = playerList[playerList.length - 1] || null;
+  const highlightBy = (selector, order = 'desc') => [...deals].sort((a, b) => (
+    order === 'asc' ? selector(a) - selector(b) : selector(b) - selector(a)
+  ))[0] || null;
+
+  return {
+    rounds,
+    players: playerList,
+    deals,
+    leader,
+    lastPlayer,
+    tradingVolume,
+    totalPairs,
+    completedDeals,
+    rejectedDeals,
+    noOfferPairs,
+    realizedSurplus,
+    possibleSurplus,
+    averageProfit: playerList.length ? realizedSurplus / playerList.length : null,
+    medianProfit: median(profits),
+    leaderGap: leader && lastPlayer ? leader.totalProfit - lastPlayer.totalProfit : null,
+    dealRate: totalPairs > 0 ? completedDeals / totalPairs : 0,
+    marketEfficiency: possibleSurplus > 0 ? realizedSurplus / possibleSurplus : 0,
+    averageDealsPerPlayer: playerList.length ? completedDeals * 2 / playerList.length : 0,
+    buyerProfit,
+    sellerProfit,
+    highlights: {
+      bestBuyer: highlightBy((deal) => deal.buyerBenefit),
+      bestSeller: highlightBy((deal) => deal.sellerBenefit),
+      mostEqual: highlightBy((deal) => deal.gap, 'asc'),
+      mostUnequal: highlightBy((deal) => deal.gap)
+    }
+  };
 }
 
 function draftFromSettings(settings) {
@@ -677,6 +880,7 @@ function TeacherApp({ state, error, setError }) {
   const canStart = state.phase === 'lobby' && state.playerCount >= 2;
   const canFinish = state.phase === 'decision';
   const canNext = state.phase === 'result';
+  const bots = state.bots || null;
 
   return (
     <main className="teacherScreen">
@@ -739,6 +943,8 @@ function TeacherApp({ state, error, setError }) {
             </div>
             {error && <p className="error">{error}</p>}
           </section>
+
+          <BotControlPanel bots={bots} phase={state.phase} />
 
           <section className="panel">
             <p className="eyebrow">Настройки сценария</p>
@@ -825,6 +1031,76 @@ function TeacherApp({ state, error, setError }) {
         </div>
       )}
     </main>
+  );
+}
+
+function BotControlPanel({ bots, phase }) {
+  const [pairs, setPairs] = useState(bots?.targetPairs || 10);
+
+  useEffect(() => {
+    if (bots?.targetPairs) setPairs(bots.targetPairs);
+  }, [bots?.targetPairs]);
+
+  if (!bots) return null;
+
+  const maxPairs = bots.maxPairs || 30;
+  const pairOptions = [1, 2, 3, 5, 10, 15, 20, 30]
+    .filter((option) => option <= maxPairs);
+  const normalizedPairs = Math.max(1, Math.min(maxPairs, Number(pairs) || 10));
+  const canEditBots = phase === 'lobby';
+  const hasBots = bots.botCount > 0;
+
+  return (
+    <section className="panel botPanel">
+      <div className="sectionHeader">
+        <div>
+          <p className="eyebrow">Тестовые боты</p>
+          <h2>{bots.botPairs}/{normalizedPairs} пар</h2>
+        </div>
+      </div>
+
+      <div className="botMetrics">
+        <Stat label="Боты" value={bots.botCount} />
+        <Stat label="Ходы" value={bots.pendingActions || 0} />
+      </div>
+
+      <label>
+        Пары для теста
+        <select disabled={!canEditBots} value={normalizedPairs} onChange={(event) => setPairs(Number(event.target.value))}>
+          {pairOptions.map((option) => (
+            <option key={option} value={option}>{option} пар</option>
+          ))}
+        </select>
+      </label>
+
+      <div className="actionGrid botActions">
+        <button className="primary" disabled={!canEditBots} onClick={() => socket.emit('teacher_bots_add', { pairs: normalizedPairs })}>
+          Добавить {normalizedPairs * 2}
+        </button>
+        <button className="ghost" disabled={!canEditBots || !hasBots} onClick={() => socket.emit('teacher_bots_clear')}>
+          Убрать
+        </button>
+        <button
+          className={bots.enabled ? 'warning active' : 'ghost'}
+          disabled={!hasBots}
+          onClick={() => socket.emit('teacher_bots_toggle', { enabled: !bots.enabled })}
+        >
+          {bots.enabled ? 'Автосделки вкл' : 'Автосделки'}
+        </button>
+        <button
+          className={bots.autoAdvance ? 'warning active' : 'ghost'}
+          disabled={!hasBots}
+          onClick={() => socket.emit('teacher_bots_auto_advance', { enabled: !bots.autoAdvance })}
+        >
+          {bots.autoAdvance ? 'Автораунды вкл' : 'Автораунды'}
+        </button>
+      </div>
+
+      <div className="botLastAction">
+        <span>Последний ход</span>
+        <strong>{formatBotAction(bots.lastAction)}</strong>
+      </div>
+    </section>
   );
 }
 
@@ -1070,12 +1346,308 @@ function PlayerRoster({ players = [] }) {
   return (
     <div className="rosterGrid">
       {players.map((player) => (
-        <div key={player.id} className={player.connected ? 'rosterItem' : 'rosterItem disconnected'}>
+        <div
+          key={player.id}
+          className={[
+            'rosterItem',
+            player.connected ? '' : 'disconnected',
+            player.isBot ? 'bot' : ''
+          ].filter(Boolean).join(' ')}
+        >
           <strong>{player.name}</strong>
-          <span>{roleLabel(player.role)}</span>
+          <span>{player.isBot ? `Бот · ${roleLabel(player.role)}` : roleLabel(player.role)}</span>
         </div>
       ))}
     </div>
+  );
+}
+
+function DashboardKpi({ label, value, note }) {
+  return (
+    <div className="dashboardKpi">
+      <span>{label}</span>
+      <strong>{value}</strong>
+      {note && <small>{note}</small>}
+    </div>
+  );
+}
+
+function DashboardResults({ state }) {
+  const analytics = buildSessionAnalytics(state.history, state.players);
+  const leader = analytics.leader;
+
+  return (
+    <main className="dashboardScreen dashboardResultsScreen">
+      <section className="dashboardSummary richDashboard">
+        <header className="dashboardHero">
+          <div>
+            <p className="eyebrow gameTitle">Training Mode</p>
+            <h1>Итоги сессии</h1>
+            <p className="dashboardSubline">
+              {analytics.rounds.length} раундов · {analytics.players.length} игроков · {analytics.completedDeals}/{analytics.totalPairs} сделок
+            </p>
+          </div>
+          <div className="winnerPanel">
+            <span>Общий победитель</span>
+            <strong>{leader?.name || '-'}</strong>
+            <small>{formatNumber(leader?.totalProfit)} прибыли</small>
+          </div>
+        </header>
+
+        <section className="dashboardKpiGrid">
+          <DashboardKpi label="Объём торгов" value={formatCompactNumber(analytics.tradingVolume)} note="сумма цен сделок" />
+          <DashboardKpi label="Реализовано выгоды" value={formatPercent(analytics.marketEfficiency)} note={`${formatNumber(analytics.realizedSurplus)}/${formatNumber(analytics.possibleSurplus)}`} />
+          <DashboardKpi label="Доля сделок" value={formatPercent(analytics.dealRate)} note={`${analytics.completedDeals} из ${analytics.totalPairs}`} />
+          <DashboardKpi label="Средняя прибыль" value={formatNumber(analytics.averageProfit)} note={`медиана ${formatNumber(analytics.medianProfit)}`} />
+          <DashboardKpi label="Разрыв лидера" value={formatNumber(analytics.leaderGap)} note="1 место против последнего" />
+        </section>
+
+        <section className="dashboardPrimaryGrid">
+          <ProfitLeaderboard players={analytics.players} />
+          <ProfitDistribution players={analytics.players} />
+        </section>
+
+        <CapitalChart players={analytics.players} rounds={analytics.rounds} />
+
+        <section className="dashboardSecondaryGrid">
+          <DealHighlights highlights={analytics.highlights} />
+          <MarketHealth analytics={analytics} />
+        </section>
+
+        <RoundWinners rounds={analytics.rounds} />
+
+        <section className="dashboardBlock">
+          <div className="sectionHeader">
+            <div>
+              <p className="eyebrow">Рынок по раундам</p>
+              <h2>Сделки и средняя цена</h2>
+            </div>
+          </div>
+          <AnalyticsPanel history={state.history} settings={state.settings} compact />
+        </section>
+
+        <section className="dashboardBlock">
+          <div className="sectionHeader">
+            <div>
+              <p className="eyebrow">Последний раунд</p>
+              <h2>Пары и статусы</h2>
+            </div>
+          </div>
+          <PairTable pairs={state.pairs} />
+        </section>
+      </section>
+    </main>
+  );
+}
+
+function ProfitLeaderboard({ players }) {
+  const topPlayers = players.slice(0, 8);
+  const maxProfit = Math.max(1, ...topPlayers.map((player) => player.totalProfit));
+
+  return (
+    <section className="dashboardBlock leaderboardBlock">
+      <div className="sectionHeader">
+        <div>
+          <p className="eyebrow">Рейтинг</p>
+          <h2>Топ игроков по прибыли</h2>
+        </div>
+      </div>
+      <div className="leaderboardRows">
+        {topPlayers.map((player, index) => (
+          <div className="leaderboardRow" key={player.id}>
+            <span className="rankBadge">{index + 1}</span>
+            <div className="leaderboardPlayer">
+              <strong>{player.name}</strong>
+              <span>{player.deals} сделок · Buyer {formatNumber(player.buyerProfit)} · Seller {formatNumber(player.sellerProfit)}</span>
+              <div className="leaderboardRail">
+                <div className="leaderboardFill" style={{ width: `${Math.max(4, (player.totalProfit / maxProfit) * 100)}%` }} />
+              </div>
+            </div>
+            <strong className="profitValue">{formatNumber(player.totalProfit)}</strong>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ProfitDistribution({ players }) {
+  const maxProfit = Math.max(1, ...players.map((player) => player.totalProfit));
+
+  return (
+    <section className="dashboardBlock distributionBlock">
+      <div className="sectionHeader">
+        <div>
+          <p className="eyebrow">Распределение</p>
+          <h2>Прибыль всех игроков</h2>
+        </div>
+      </div>
+      <div className="distributionRows">
+        {players.map((player) => (
+          <div className="distributionRow" key={player.id}>
+            <span>{player.name}</span>
+            <div className="distributionRail">
+              <div className="distributionFill" style={{ width: `${Math.max(3, (player.totalProfit / maxProfit) * 100)}%` }} />
+            </div>
+            <strong>{formatNumber(player.totalProfit)}</strong>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function CapitalChart({ players, rounds }) {
+  const chartPlayers = players.slice(0, 5);
+  const maxProfit = Math.max(1, ...chartPlayers.flatMap((player) => player.cumulativeByRound.map((point) => point.cumulative)));
+  const colors = ['#38bdf8', '#f59e0b', '#22c55e', '#f87171', '#a78bfa'];
+
+  function pointsFor(player) {
+    const points = player.cumulativeByRound.length ? player.cumulativeByRound : [{ roundNumber: 1, cumulative: 0 }];
+    return points.map((point, index) => {
+      const x = points.length > 1 ? 8 + (index / (points.length - 1)) * 84 : 50;
+      const y = 92 - (point.cumulative / maxProfit) * 76;
+      return `${x},${y}`;
+    }).join(' ');
+  }
+
+  return (
+    <section className="dashboardBlock capitalBlock">
+      <div className="sectionHeader">
+        <div>
+          <p className="eyebrow">Динамика капитала</p>
+          <h2>Накопленная прибыль лидеров</h2>
+        </div>
+        <strong className="chartMax">max {formatNumber(maxProfit)}</strong>
+      </div>
+      <div className="capitalChartWrap">
+        <svg className="capitalChart" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Динамика капитала игроков по раундам">
+          {[16, 35, 54, 73, 92].map((y) => <line key={y} x1="8" x2="96" y1={y} y2={y} className="chartGridLine" />)}
+          {rounds.map((round, index) => {
+            const x = rounds.length > 1 ? 8 + (index / (rounds.length - 1)) * 84 : 50;
+            return <line key={round.roundNumber} x1={x} x2={x} y1="12" y2="94" className="chartRoundLine" />;
+          })}
+          {chartPlayers.map((player, index) => (
+            <polyline
+              key={player.id}
+              points={pointsFor(player)}
+              fill="none"
+              stroke={colors[index % colors.length]}
+              strokeWidth="2.4"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+        </svg>
+        <div className="chartLegend">
+          {chartPlayers.map((player, index) => (
+            <span key={player.id}>
+              <i style={{ background: colors[index % colors.length] }} />
+              {player.name}
+            </span>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function DealHighlights({ highlights }) {
+  return (
+    <section className="dashboardBlock dealHighlights">
+      <div className="sectionHeader">
+        <div>
+          <p className="eyebrow">Сделки</p>
+          <h2>Лучшие и самые спорные</h2>
+        </div>
+      </div>
+      <div className="highlightGrid">
+        <DealHighlight title="Выгодная покупка" deal={highlights.bestBuyer} value={highlights.bestBuyer?.buyerBenefit} person={highlights.bestBuyer?.buyer?.name} />
+        <DealHighlight title="Выгодная продажа" deal={highlights.bestSeller} value={highlights.bestSeller?.sellerBenefit} person={highlights.bestSeller?.seller?.name} />
+        <DealHighlight title="Самая равная" deal={highlights.mostEqual} value={highlights.mostEqual ? `${highlights.mostEqual.buyerBenefit}/${highlights.mostEqual.sellerBenefit}` : null} />
+        <DealHighlight title="Самый перекос" deal={highlights.mostUnequal} value={highlights.mostUnequal?.gap} />
+      </div>
+    </section>
+  );
+}
+
+function DealHighlight({ title, deal, value, person }) {
+  const displayValue = typeof value === 'string' ? value : formatNumber(value);
+
+  return (
+    <div className="dealHighlight">
+      <span>{title}</span>
+      <strong>{displayValue}</strong>
+      <small>
+        {deal
+          ? `${person ? `${person} · ` : ''}R${deal.roundNumber}, пара ${deal.pairNumber}, цена ${formatNumber(deal.price)}`
+          : 'Нет данных'}
+      </small>
+    </div>
+  );
+}
+
+function MarketHealth({ analytics }) {
+  const roleTotal = Math.max(1, analytics.buyerProfit + analytics.sellerProfit);
+  const buyerWidth = (analytics.buyerProfit / roleTotal) * 100;
+
+  return (
+    <section className="dashboardBlock marketHealth">
+      <div className="sectionHeader">
+        <div>
+          <p className="eyebrow">Качество рынка</p>
+          <h2>Ликвидность и баланс ролей</h2>
+        </div>
+      </div>
+      <div className="roleSplitBar">
+        <div className="benefitBuyerPart" style={{ width: `${buyerWidth}%` }} />
+        <div className="benefitSellerPart" style={{ width: `${100 - buyerWidth}%` }} />
+      </div>
+      <div className="marketMetricList">
+        <div><span>Buyer прибыль</span><strong>{formatNumber(analytics.buyerProfit)}</strong></div>
+        <div><span>Seller прибыль</span><strong>{formatNumber(analytics.sellerProfit)}</strong></div>
+        <div><span>Отказы</span><strong>{analytics.rejectedDeals}</strong></div>
+        <div><span>Сделок на игрока</span><strong>{formatNumber(analytics.averageDealsPerPlayer)}</strong></div>
+      </div>
+    </section>
+  );
+}
+
+function RoundWinners({ rounds }) {
+  return (
+    <section className="dashboardBlock roundWinnersBlock">
+      <div className="sectionHeader">
+        <div>
+          <p className="eyebrow">Раунды</p>
+          <h2>Победители и объём</h2>
+        </div>
+      </div>
+      <div className="tableWrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Раунд</th>
+              <th>Победитель</th>
+              <th>Прибыль</th>
+              <th>Сделки</th>
+              <th>Объём</th>
+              <th>Эффективность</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rounds.map((round) => (
+              <tr key={round.roundNumber}>
+                <td>R{round.roundNumber}</td>
+                <td>{round.winner?.player?.name || '-'}</td>
+                <td>{formatNumber(round.winner?.profit)}</td>
+                <td>{round.completedDeals}/{round.totalPairs}</td>
+                <td>{formatNumber(round.tradingVolume)}</td>
+                <td>{formatPercent(round.possibleSurplus > 0 ? round.realizedSurplus / round.possibleSurplus : 0)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -1118,6 +1690,10 @@ function DashboardApp({ state }) {
         </section>
       </main>
     );
+  }
+
+  if ((state.history || []).length > 0) {
+    return <DashboardResults state={state} />;
   }
 
   return (

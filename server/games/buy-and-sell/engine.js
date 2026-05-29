@@ -231,11 +231,12 @@ function createInitialState(settingsConfig = loadSettingsConfig(), settings = no
   };
 }
 
-function makePlayer(name, playerId) {
+function makePlayer(name, playerId, { isBot = false } = {}) {
   return {
     id: playerId || crypto.randomUUID(),
     name: cleanPlayerName(name),
     connected: true,
+    isBot,
     role: null,
     pairId: null,
     lastResult: null,
@@ -348,8 +349,8 @@ function summarizePair(pair, players, settings) {
     id: pair.id,
     number: pair.number,
     status: pair.status,
-    buyer: buyer ? { id: buyer.id, name: buyer.name, connected: buyer.connected } : null,
-    seller: seller ? { id: seller.id, name: seller.name, connected: seller.connected } : null,
+    buyer: buyer ? { id: buyer.id, name: buyer.name, connected: buyer.connected, isBot: Boolean(buyer.isBot) } : null,
+    seller: seller ? { id: seller.id, name: seller.name, connected: seller.connected, isBot: Boolean(seller.isBot) } : null,
     firstMoverRole: pair.firstMoverRole,
     firstMoverId: pair.firstMoverId,
     firstMoverName: players[pair.firstMoverId]?.name || null,
@@ -495,10 +496,11 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
     };
   }
 
-  function addOrReconnectPlayer({ name, playerId } = {}) {
+  function addOrReconnectPlayer({ name, playerId, isBot = false } = {}) {
     if (playerId && state.players[playerId]) {
       const existing = state.players[playerId];
       existing.connected = true;
+      if (isBot) existing.isBot = true;
       return { player: existing, reconnected: true };
     }
 
@@ -512,10 +514,27 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
     const duplicate = Object.values(state.players).some((player) => normalizePlayerName(player.name) === normalizedName);
     if (duplicate) return { error: 'Такое имя уже есть в игре.' };
 
-    const player = makePlayer(cleanName, playerId);
+    const player = makePlayer(cleanName, playerId, { isBot });
     state.players[player.id] = player;
     state.playerOrder.push(player.id);
     return { player, reconnected: false };
+  }
+
+  function removePlayers(playerIds = []) {
+    if (state.phase !== PHASES.LOBBY) {
+      return { error: 'Игроков можно убирать только до старта сценария.' };
+    }
+
+    const requestedIds = new Set(Array.isArray(playerIds) ? playerIds : []);
+    const removedPlayerIds = [];
+    for (const playerId of state.playerOrder) {
+      if (requestedIds.has(playerId) && state.players[playerId]) {
+        delete state.players[playerId];
+        removedPlayerIds.push(playerId);
+      }
+    }
+    state.playerOrder = state.playerOrder.filter((playerId) => !requestedIds.has(playerId));
+    return { ok: true, removedPlayerIds, removedCount: removedPlayerIds.length };
   }
 
   function markDisconnected(playerId) {
@@ -802,6 +821,7 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
         id: player.id,
         name: player.name,
         connected: player.connected,
+        isBot: Boolean(player.isBot),
         role: player.role,
         pairId: player.pairId,
         pairNumber: state.round?.pairs.find((pair) => pair.id === player.pairId)?.number || null
@@ -922,6 +942,7 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
     publicStateForTeacher,
     rejectOffer,
     reloadSettingsFromFile,
+    removePlayers,
     reset,
     start,
     submitOffer,
