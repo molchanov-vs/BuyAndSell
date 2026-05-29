@@ -1,0 +1,989 @@
+:root {
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #edf8f6;
+  background: #07131f;
+  --color-role-buyer: #38bdf8;
+  --color-role-buyer-soft: rgba(56, 189, 248, 0.16);
+  --color-role-buyer-text: #bae6fd;
+  --color-role-seller: #f59e0b;
+  --color-role-seller-soft: rgba(245, 158, 11, 0.18);
+  --color-role-seller-text: #fde68a;
+  --color-positive: #22c55e;
+  --color-positive-soft: rgba(34, 197, 94, 0.18);
+  --color-positive-text: #bbf7d0;
+  --color-negative: #ef4444;
+  --color-negative-soft: rgba(239, 68, 68, 0.18);
+  --color-negative-text: #fecaca;
+  --color-action: #38bdf8;
+  --color-action-text: #04111f;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at top left, rgba(56, 189, 248, 0.1), transparent 34%),
+    linear-gradient(135deg, #07131f 0%, #10243a 48%, #16212f 100%);
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  min-height: 48px;
+  border: 0;
+  border-radius: 8px;
+  padding: 12px 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+input,
+select {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid rgba(164, 194, 196, 0.38);
+  border-radius: 8px;
+  background: #091827;
+  color: #edf8f6;
+  padding: 10px 12px;
+}
+
+input[type="range"] {
+  padding: 0;
+  accent-color: var(--color-action);
+}
+
+h1,
+h2,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  margin-bottom: 18px;
+  font-size: 38px;
+  line-height: 1.05;
+}
+
+h2 {
+  margin-bottom: 12px;
+  font-size: 24px;
+  line-height: 1.16;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 12px;
+  border-bottom: 1px solid rgba(164, 194, 196, 0.16);
+  text-align: left;
+  white-space: nowrap;
+}
+
+th {
+  color: #a4c2c4;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0;
+}
+
+label {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  color: #a4c2c4;
+  font-weight: 700;
+}
+
+.shell {
+  min-height: 100vh;
+  padding: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.panel {
+  width: min(100%, 980px);
+  padding: 24px;
+  border: 1px solid rgba(164, 194, 196, 0.18);
+  border-radius: 8px;
+  background: rgba(11, 29, 46, 0.92);
+  box-shadow: 0 18px 54px rgba(0, 0, 0, 0.25);
+}
+
+.narrow {
+  max-width: 520px;
+}
+
+.stack {
+  display: grid;
+  gap: 14px;
+}
+
+.centeredPanel {
+  text-align: center;
+}
+
+.eyebrow,
+.muted {
+  color: #a4c2c4;
+}
+
+.eyebrow {
+  margin-bottom: 8px;
+  text-transform: uppercase;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0;
+}
+
+.gameTitle {
+  color: #f2b84b;
+  font-size: 16px;
+}
+
+.primary {
+  background: var(--color-action);
+  color: var(--color-action-text);
+}
+
+.ghost {
+  border: 1px solid rgba(164, 194, 196, 0.24);
+  background: rgba(164, 194, 196, 0.12);
+  color: #edf8f6;
+}
+
+.warning {
+  background: #f2b84b;
+  color: #211407;
+}
+
+.warning.active {
+  background: #f97316;
+  color: #fffaf3;
+}
+
+.danger {
+  background: var(--color-negative);
+  color: #fff7f7;
+}
+
+.success {
+  background: var(--color-positive);
+  color: #04140a;
+}
+
+.big {
+  min-height: 58px;
+  font-size: 18px;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.square {
+  width: 48px;
+  min-width: 48px;
+  padding: 0;
+}
+
+.error {
+  margin: 12px 0 0;
+  color: var(--color-negative-text);
+}
+
+.successText {
+  color: var(--color-positive-text);
+}
+
+.joinPanel h1 {
+  margin-bottom: 16px;
+}
+
+.nicknamePicker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nicknameOption {
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid rgba(164, 194, 196, 0.2);
+  background: rgba(164, 194, 196, 0.1);
+  color: #edf8f6;
+  font-size: 14px;
+}
+
+.nicknameOption.active {
+  background: var(--color-action);
+  color: var(--color-action-text);
+}
+
+.statusPills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 18px 0;
+}
+
+.statusPills span,
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--color-role-buyer-text);
+  font-weight: 800;
+}
+
+.statusBadge.offer_pending {
+  background: var(--color-role-seller-soft);
+  color: var(--color-role-seller-text);
+}
+
+.statusBadge.deal {
+  background: var(--color-positive-soft);
+  color: var(--color-positive-text);
+}
+
+.statusBadge.no_deal {
+  background: var(--color-negative-soft);
+  color: var(--color-negative-text);
+}
+
+.dealSurface {
+  width: min(100%, 1160px);
+}
+
+.dealHeader {
+  margin-bottom: 16px;
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dealHeader h1 {
+  margin-bottom: 0;
+}
+
+.timerBadge {
+  min-width: 92px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(242, 184, 75, 0.16);
+  color: #ffe4a8;
+  text-align: center;
+  font-size: 24px;
+  font-weight: 900;
+}
+
+.dealGrid {
+  display: grid;
+  grid-template-columns: 0.92fr 1.08fr;
+  gap: 16px;
+}
+
+.roleCard,
+.numbersCard {
+  min-height: 168px;
+  padding: 22px;
+  border-radius: 8px;
+  border: 1px solid rgba(164, 194, 196, 0.18);
+  background: rgba(11, 29, 46, 0.92);
+}
+
+.roleCard {
+  display: grid;
+  align-content: space-between;
+  gap: 10px;
+}
+
+.roleCard.buyer {
+  border-color: rgba(56, 189, 248, 0.58);
+  background: linear-gradient(145deg, var(--color-role-buyer-soft), rgba(11, 29, 46, 0.92) 54%);
+}
+
+.roleCard.seller {
+  border-color: rgba(245, 158, 11, 0.62);
+  background: linear-gradient(145deg, var(--color-role-seller-soft), rgba(11, 29, 46, 0.92) 54%);
+}
+
+.roleCard span,
+.numbersCard span,
+.stat span,
+.resultTiles span,
+.joinInfo span,
+.dashboardMetric span {
+  color: #a4c2c4;
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.roleCard strong {
+  font-size: 34px;
+}
+
+.roleCard p {
+  margin-bottom: 0;
+  color: #a4c2c4;
+}
+
+.roleCard .turnCue {
+  color: #dbeafe;
+  font-weight: 800;
+}
+
+.numbersCard {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.numbersCard div,
+.stat,
+.resultTiles div,
+.dashboardMetric {
+  display: grid;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 8px;
+  background: rgba(164, 194, 196, 0.1);
+}
+
+.numbersCard strong,
+.stat strong,
+.resultTiles strong,
+.dashboardMetric strong {
+  font-size: 30px;
+  line-height: 1;
+}
+
+.pricePanel {
+  display: grid;
+  gap: 18px;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.priceStepper {
+  width: min(100%, 240px);
+  display: grid;
+  grid-template-columns: 48px minmax(76px, 1fr) 48px;
+  gap: 8px;
+}
+
+.priceStepper input {
+  text-align: center;
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.priceRange {
+  width: 100%;
+  min-height: 62px;
+  padding: 18px 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.priceRange:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.priceRange::-webkit-slider-runnable-track {
+  height: 18px;
+  border: 1px solid rgba(164, 194, 196, 0.3);
+  border-radius: 999px;
+  background: rgba(164, 194, 196, 0.18);
+}
+
+.priceRange::-webkit-slider-thumb {
+  width: 42px;
+  height: 42px;
+  margin-top: -13px;
+  appearance: none;
+  border: 4px solid #edf8f6;
+  border-radius: 50%;
+  background: var(--color-action);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
+}
+
+.priceRange::-moz-range-track {
+  height: 18px;
+  border: 1px solid rgba(164, 194, 196, 0.3);
+  border-radius: 999px;
+  background: rgba(164, 194, 196, 0.18);
+}
+
+.priceRange::-moz-range-thumb {
+  width: 34px;
+  height: 34px;
+  border: 4px solid #edf8f6;
+  border-radius: 50%;
+  background: var(--color-action);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
+}
+
+.rangeLabels,
+.benefitValues {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: #a4c2c4;
+  font-weight: 800;
+}
+
+.benefitBlock {
+  display: grid;
+  gap: 10px;
+}
+
+.benefitBar {
+  height: 26px;
+  display: flex;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgba(164, 194, 196, 0.13);
+}
+
+.benefitBuyer {
+  width: var(--buyer);
+  min-width: 0;
+  background: var(--color-role-buyer);
+}
+
+.benefitSeller {
+  width: var(--seller);
+  min-width: 0;
+  background: var(--color-role-seller);
+}
+
+.resultTiles .positiveTile {
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  background: var(--color-positive-soft);
+}
+
+.resultTiles .positiveTile strong {
+  color: var(--color-positive-text);
+}
+
+.noDealState {
+  border: 1px solid rgba(239, 68, 68, 0.34);
+  background: var(--color-negative-soft);
+}
+
+.noDealState h2 {
+  color: var(--color-negative-text);
+}
+
+.dealActions {
+  display: grid;
+}
+
+.offerPanel {
+  display: grid;
+  align-content: center;
+}
+
+.twoButtons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.resultTiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.resultPanel {
+  max-width: 760px;
+}
+
+.analyticsPanel {
+  display: grid;
+  gap: 18px;
+}
+
+.analyticsStats {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+}
+
+.analyticsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.analyticsBlock {
+  min-height: 210px;
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 8px;
+  background: rgba(164, 194, 196, 0.1);
+}
+
+.miniHeader {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.miniHeader span {
+  color: #a4c2c4;
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.miniHeader strong {
+  font-size: 20px;
+}
+
+.roundBars {
+  min-height: 150px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(34px, 1fr);
+  gap: 10px;
+  align-items: end;
+}
+
+.roundColumn {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+}
+
+.stackedRoundBar {
+  width: 100%;
+  height: 126px;
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.roundBarFail {
+  width: 100%;
+  background: var(--color-negative-soft);
+}
+
+.roundBarSuccess {
+  width: 100%;
+  background: var(--color-positive);
+}
+
+.roundColumn span,
+.priceRow span,
+.benefitRound span {
+  color: #a4c2c4;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.priceTrend,
+.benefitTrend {
+  display: grid;
+  gap: 10px;
+  align-content: center;
+}
+
+.priceRow,
+.benefitRound {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 48px;
+  align-items: center;
+  gap: 10px;
+}
+
+.priceRail,
+.benefitSplit {
+  height: 18px;
+  display: flex;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgba(164, 194, 196, 0.14);
+}
+
+.priceFill {
+  background: var(--color-action);
+}
+
+.benefitBuyerPart {
+  background: var(--color-role-buyer);
+}
+
+.benefitSellerPart {
+  background: var(--color-role-seller);
+}
+
+.decisionTable {
+  margin-top: 4px;
+}
+
+.decisionTag {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-weight: 900;
+}
+
+.decisionTag.deal {
+  background: var(--color-positive-soft);
+  color: var(--color-positive-text);
+}
+
+.decisionTag.noDeal {
+  background: var(--color-negative-soft);
+  color: var(--color-negative-text);
+}
+
+.emptyState {
+  padding: 20px;
+  border-radius: 8px;
+  background: rgba(164, 194, 196, 0.1);
+}
+
+.teacherScreen {
+  min-height: 100vh;
+  padding: 24px;
+}
+
+.teacherHeader {
+  width: min(100%, 1480px);
+  margin: 0 auto 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: end;
+}
+
+.teacherHeader h1 {
+  margin-bottom: 0;
+}
+
+.teacherState {
+  min-width: 220px;
+  display: grid;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid rgba(164, 194, 196, 0.18);
+  border-radius: 8px;
+  background: rgba(11, 29, 46, 0.92);
+  text-align: right;
+}
+
+.teacherState span {
+  color: #a4c2c4;
+  font-weight: 800;
+}
+
+.teacherState strong {
+  font-size: 24px;
+}
+
+.teacherGrid {
+  width: min(100%, 1480px);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 16px;
+  align-items: start;
+}
+
+.teacherMain,
+.teacherSide {
+  display: grid;
+  gap: 16px;
+}
+
+.teacherStats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.actionGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.confirmOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(3, 10, 18, 0.72);
+}
+
+.confirmDialog {
+  width: min(100%, 440px);
+  padding: 24px;
+  border: 1px solid rgba(164, 194, 196, 0.24);
+  border-radius: 8px;
+  background: #0b1d2e;
+  box-shadow: 0 22px 70px rgba(0, 0, 0, 0.42);
+}
+
+.confirmDialog h2 {
+  margin-bottom: 8px;
+}
+
+.confirmActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.segmented button {
+  min-height: 42px;
+  padding: 8px;
+  border: 1px solid rgba(164, 194, 196, 0.18);
+  background: rgba(164, 194, 196, 0.1);
+  color: #edf8f6;
+}
+
+.segmented button.active {
+  background: var(--color-action);
+  color: var(--color-action-text);
+}
+
+.joinInfo {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(164, 194, 196, 0.1);
+}
+
+.joinInfo strong,
+.bigUrl {
+  overflow-wrap: anywhere;
+}
+
+.hintList {
+  margin: 0;
+  padding-left: 18px;
+  color: #dbeeed;
+}
+
+.hintList li + li {
+  margin-top: 10px;
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.rosterGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+
+.rosterItem {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(164, 194, 196, 0.1);
+}
+
+.rosterItem span {
+  color: #a4c2c4;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.rosterItem.disconnected {
+  border: 1px solid rgba(239, 100, 97, 0.38);
+}
+
+.dashboardScreen {
+  min-height: 100vh;
+  padding: 36px;
+  display: grid;
+  align-items: center;
+}
+
+.dashboardJoin,
+.dashboardSummary {
+  width: min(100%, 1420px);
+  margin: 0 auto;
+}
+
+.dashboardJoin {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 34px;
+  align-items: center;
+}
+
+.dashboardJoin h1,
+.dashboardSummary h1 {
+  font-size: 72px;
+  line-height: 0.98;
+}
+
+.dashboardQrCard {
+  min-height: 360px;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.dashboardQrCard img {
+  max-width: 100%;
+  max-height: 330px;
+  object-fit: contain;
+}
+
+.bigUrl {
+  display: block;
+  font-size: 28px;
+  color: #bff8ef;
+}
+
+.dashboardSummary {
+  display: grid;
+  gap: 22px;
+  padding: 28px;
+  border-radius: 8px;
+  background: rgba(11, 29, 46, 0.78);
+}
+
+.dashboardAnalytics {
+  padding: 0;
+}
+
+.dashboardAnalytics .analyticsStats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.dashboardAnalytics .analyticsGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.dashboardTopline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px 180px;
+  gap: 16px;
+  align-items: end;
+}
+
+@media (max-width: 900px) {
+  .shell,
+  .teacherScreen,
+  .dashboardScreen {
+    padding: 14px;
+  }
+
+  h1 {
+    font-size: 30px;
+  }
+
+  .dealHeader,
+  .teacherHeader,
+  .sectionHeader {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .dealGrid,
+  .teacherGrid,
+  .dashboardJoin,
+  .dashboardTopline {
+    grid-template-columns: 1fr;
+  }
+
+  .numbersCard,
+  .teacherStats,
+  .analyticsStats,
+  .analyticsGrid,
+  .dashboardAnalytics .analyticsStats,
+  .dashboardAnalytics .analyticsGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .roleCard,
+  .numbersCard {
+    min-height: auto;
+  }
+
+  .priceStepper {
+    width: 100%;
+  }
+
+  .confirmActions {
+    grid-template-columns: 1fr;
+  }
+
+  .teacherState {
+    text-align: left;
+  }
+
+  .dashboardJoin h1,
+  .dashboardSummary h1 {
+    font-size: 42px;
+  }
+}

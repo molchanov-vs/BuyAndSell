@@ -1,0 +1,25 @@
+{
+  "gameId": "buy-and-sell-scenario-1",
+  "title": "Сценарий 1. Training Mode: Buyer and Seller",
+  "shortTitle": "Training Mode",
+  "scenarioType": "training-open-data",
+  "scriptSource": "/Users/molchanov/Documents/MindLab/scripts/04-scenario-1-training-mode-open-data.md",
+  "settingsSource": "data/level-1-settings.json",
+  "learningGoal": "Понять базовую структуру сделки Buyer/Seller, допустимый диапазон цены и распределение выгоды между сторонами.",
+  "economy": {
+    "scoreRule": "Training Mode не идет в общий рейтинг.",
+    "dealRule": "Сделка возможна, если минимум Seller <= цена сделки <= максимум Buyer.",
+    "turnRule": "В тренировочном раунде Buyer делает первое и единственное предложение, Seller принимает или отклоняет.",
+    "totalSurplusFormula": "общий выигрыш = максимум Buyer - минимум Seller",
+    "buyerBenefitFormula": "выгода Buyer = максимум Buyer - цена сделки",
+    "sellerBenefitFormula": "выгода Seller = цена сделки - минимум Seller"
+  },
+  "teacherHints": [
+    "Перед первым предложением спросите: какая цена кажется честной для обеих сторон?",
+    "Напомните: в Training Mode Buyer первым называет цену, Seller отвечает.",
+    "Во время раунда обращайте внимание не на победу, а на распределение выгоды.",
+    "Если пара быстро договорилась, попросите их посмотреть, кто получил большую часть выгоды.",
+    "После сделки спросите: кто получил больше выгоды и было ли это ожидаемо?",
+    "Напомните классу: это тренировка, монеты не идут в общий счет."
+  ]
+}
