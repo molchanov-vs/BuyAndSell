@@ -2,6 +2,7 @@ import { createBuyAndSellGame } from './engine.js';
 import { createBuyAndSellBotController } from './bots.js';
 import { isTeacherPasswordValid } from '../../platform/teacherAuth.js';
 import { createEventLogger } from '../../platform/eventLog.js';
+import { generateAiInsights } from '../../platform/aiInsights.js';
 
 export function attachBuyAndSellGame(io) {
   const game = createBuyAndSellGame();
@@ -133,6 +134,18 @@ export function attachBuyAndSellGame(io) {
       const dashboardAnalyticsView = game.updateDashboardAnalyticsView(payload.view);
       log('teacher_dashboard_analytics_view_changed', { requestedView: payload.view, dashboardAnalyticsView });
       emitState();
+    });
+
+    socket.on('teacher_ai_insights', async () => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = await generateAiInsights(publicStateForTeacher());
+      log('teacher_ai_insights_generated', {
+        source: result.source,
+        status: result.status,
+        model: result.model || null,
+        hasError: Boolean(result.errorMessage)
+      });
+      socket.emit('ai_insights', result);
     });
 
     socket.on('teacher_start', () => {

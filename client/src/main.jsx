@@ -173,6 +173,12 @@ function formatBotAction(action) {
   return time ? `${time} · ${action.message}` : action.message;
 }
 
+function insightSeverityLabel(severity) {
+  if (severity === 'good') return 'стабильно';
+  if (severity === 'critical') return 'нужен разбор';
+  return 'внимание';
+}
+
 function offerPrice(pair) {
   return pair?.firstOffer?.price ?? pair?.deal?.price ?? pair?.currentOffer?.price ?? null;
 }
@@ -883,6 +889,8 @@ function TeacherApp({ state, error, setError }) {
   const [settingsDraft, setSettingsDraft] = useState(null);
   const [editingSetting, setEditingSetting] = useState(null);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [aiInsights, setAiInsights] = useState(null);
+  const [aiLoading, setAiLoading] = useState(false);
 
   useEffect(() => {
     fetch('/api/info').then((response) => response.json()).then(setInfo).catch(() => {});
@@ -901,6 +909,23 @@ function TeacherApp({ state, error, setError }) {
     }
   }, [state?.settings]);
 
+  useEffect(() => {
+    const handleInsights = (payload) => {
+      setAiLoading(false);
+      setAiInsights(payload);
+    };
+
+    socket.on('ai_insights', handleInsights);
+    return () => {
+      socket.off('ai_insights', handleInsights);
+    };
+  }, []);
+
+  useEffect(() => {
+    setAiInsights(null);
+    setAiLoading(false);
+  }, [state?.sessionId, state?.activeScenarioId]);
+
   function unlock(event) {
     event.preventDefault();
     sessionStorage.setItem(TEACHER_STORAGE_KEY, '1');
@@ -914,6 +939,11 @@ function TeacherApp({ state, error, setError }) {
     setSettings(next);
     setSettingsDraft(draftFromSettings(next));
     socket.emit('teacher_settings', next);
+  }
+
+  function requestAiInsights() {
+    setAiLoading(true);
+    socket.emit('teacher_ai_insights');
   }
 
   function updateNumberDraft(key, value) {
@@ -1064,6 +1094,13 @@ function TeacherApp({ state, error, setError }) {
 
           <BotControlPanel bots={bots} phase={state.phase} />
 
+          <AiBriefPanel
+            insights={aiInsights}
+            loading={aiLoading}
+            historyCount={(state.history || []).length}
+            onGenerate={requestAiInsights}
+          />
+
           <section className="panel">
             <p className="eyebrow">Настройки сценария</p>
             <label>
@@ -1149,6 +1186,67 @@ function TeacherApp({ state, error, setError }) {
         </div>
       )}
     </main>
+  );
+}
+
+function AiBriefPanel({ insights, loading, historyCount, onGenerate }) {
+  const hasHistory = historyCount > 0;
+  const sourceLabel = insights?.source === 'openai' ? 'OpenAI' : 'Локально';
+  const statusNote = insights?.status === 'not_configured'
+    ? 'ключ не задан'
+    : insights?.status === 'fallback'
+      ? 'резервный анализ'
+      : insights?.status === 'no_data'
+        ? 'нет данных'
+        : insights?.model || sourceLabel;
+
+  return (
+    <section className={`panel aiBriefPanel ${insights?.severity || ''}`}>
+      <div className="aiBriefHeader">
+        <div>
+          <p className="eyebrow">AI-бриф</p>
+          <h2>Инсайты ведущего</h2>
+        </div>
+        <button className="primary" disabled={!hasHistory || loading} onClick={onGenerate}>
+          {loading ? 'Анализ...' : 'Сформировать'}
+        </button>
+      </div>
+
+      {!hasHistory ? (
+        <p className="muted">Бриф появится после первого завершенного раунда.</p>
+      ) : insights ? (
+        <div className="aiBriefContent">
+          <div className="aiHeadline">
+            <span className={`aiSeverity ${insights.severity}`}>{insightSeverityLabel(insights.severity)}</span>
+            <strong>{insights.headline}</strong>
+            <small>{sourceLabel} · {statusNote}</small>
+          </div>
+
+          {insights.configHint && <p className="aiNotice">{insights.configHint}</p>}
+          {insights.errorMessage && <p className="aiNotice warningNotice">{insights.errorMessage}</p>}
+
+          <AiBriefList title="Что подсветить" items={insights.observations} />
+          <AiBriefList title="Действия" items={insights.teacherActions} />
+          <AiBriefList title="Вопросы классу" items={insights.discussionQuestions} />
+          <AiBriefList title="Не раскрывать" items={insights.doNotReveal} subdued />
+        </div>
+      ) : (
+        <p className="muted">Готово к анализу {historyCount} раундов.</p>
+      )}
+    </section>
+  );
+}
+
+function AiBriefList({ title, items = [], subdued = false }) {
+  if (!items.length) return null;
+
+  return (
+    <div className={subdued ? 'aiBriefList subdued' : 'aiBriefList'}>
+      <span>{title}</span>
+      <ul>
+        {items.map((item) => <li key={item}>{item}</li>)}
+      </ul>
+    </div>
   );
 }
 

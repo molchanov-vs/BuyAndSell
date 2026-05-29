@@ -8,6 +8,7 @@ import { Server } from 'socket.io';
 import { Bonjour } from 'bonjour-service';
 import { attachBuyAndSellGame } from './games/buy-and-sell/attachBuyAndSellGame.js';
 import { getLocalIp } from './platform/network.js';
+import { loadEnvFile } from './platform/env.js';
 
 const require = createRequire(import.meta.url);
 const nicknames = require('../data/player-nicknames.json');
@@ -15,6 +16,7 @@ const level = require('../data/level-1.json');
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
+loadEnvFile(path.resolve(rootDir, '.env'));
 const port = Number(process.env.PORT || 3000);
 const mdnsHost = process.env.MDNS_HOST || 'mindlab.local';
 const disableMdns = process.env.DISABLE_MDNS === '1';
