@@ -5,10 +5,16 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const scenarioConfig = require('../../../data/level-1.json');
+const scenarioConfigs = {
+  'scenario-1': require('../../../data/level-1.json'),
+  'scenario-2': require('../../../data/level-2.json')
+};
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const settingsConfigPath = path.resolve(__dirname, '../../../data/level-1-settings.json');
+const settingsConfigPaths = {
+  'scenario-1': path.resolve(__dirname, '../../../data/level-1-settings.json'),
+  'scenario-2': path.resolve(__dirname, '../../../data/level-2-settings.json')
+};
 
 const PHASES = {
   LOBBY: 'lobby',
@@ -23,10 +29,7 @@ const DASHBOARD_VIEWS = {
   SUMMARY: 'summary'
 };
 
-const TRAINING_FLOW = {
-  firstMoverRole: 'buyer',
-  responderRole: 'seller'
-};
+const DEFAULT_SCENARIO_KEY = 'scenario-1';
 
 const DEFAULT_SETTINGS_CONFIG = {
   defaultSettings: {
@@ -45,20 +48,72 @@ const DEFAULT_SETTINGS_CONFIG = {
   }
 };
 
-const DEFAULT_SCENARIO = {
-  gameId: 'buy-and-sell-scenario-1',
-  title: 'Сценарий 1. Training Mode: Buyer and Seller',
-  shortTitle: 'Training Mode',
-  teacherHints: []
+const SCENARIOS = {
+  'scenario-1': {
+    key: 'scenario-1',
+    gameId: 'buy-and-sell-scenario-1',
+    title: 'Сценарий 1. Training Mode: Buyer and Seller',
+    shortTitle: 'Training Mode',
+    training: true,
+    openData: true,
+    scoring: 'no_ranking',
+    firstMoverMode: 'buyer',
+    valueMode: 'fixed',
+    teacherHints: []
+  },
+  'scenario-2': {
+    key: 'scenario-2',
+    gameId: 'buy-and-sell-scenario-2',
+    title: 'Сценарий 2. Закрытые данные: одно предложение',
+    shortTitle: 'Закрытые данные',
+    training: false,
+    openData: false,
+    scoring: 'profit',
+    firstMoverMode: 'alternating',
+    valueMode: 'private_random',
+    teacherHints: []
+  }
 };
 
-Object.assign(DEFAULT_SCENARIO, {
-  ...scenarioConfig,
-  teacherHints: scenarioConfig.teacherHints || DEFAULT_SCENARIO.teacherHints
-});
+const DEFAULT_SCENARIO = scenarioFromKey(DEFAULT_SCENARIO_KEY);
 
-function readSettingsConfigFile() {
+function scenarioFromKey(key = DEFAULT_SCENARIO_KEY) {
+  const scenarioKey = SCENARIOS[key] ? key : DEFAULT_SCENARIO_KEY;
+  const scenario = SCENARIOS[scenarioKey];
+  const fileConfig = scenarioConfigs[scenarioKey] || {};
+  return {
+    ...scenario,
+    ...fileConfig,
+    key: scenario.key,
+    training: scenario.training,
+    openData: scenario.openData,
+    scoring: scenario.scoring,
+    firstMoverMode: scenario.firstMoverMode,
+    valueMode: scenario.valueMode,
+    teacherHints: fileConfig.teacherHints || scenario.teacherHints || []
+  };
+}
+
+function publicScenario(scenario) {
+  return {
+    id: scenario.key,
+    gameId: scenario.gameId,
+    title: scenario.title,
+    shortTitle: scenario.shortTitle,
+    training: scenario.training,
+    openData: scenario.openData,
+    scoring: scenario.scoring,
+    scenarioType: scenario.scenarioType
+  };
+}
+
+function publicScenarios() {
+  return Object.keys(SCENARIOS).map((key) => publicScenario(scenarioFromKey(key)));
+}
+
+function readSettingsConfigFile(scenarioKey = DEFAULT_SCENARIO_KEY) {
   try {
+    const settingsConfigPath = settingsConfigPaths[scenarioKey] || settingsConfigPaths[DEFAULT_SCENARIO_KEY];
     return JSON.parse(fs.readFileSync(settingsConfigPath, 'utf8'));
   } catch {
     return {};
@@ -81,8 +136,8 @@ function normalizeNumberList(values, fallback, min, max) {
 }
 
 function normalizeRange(range, fallback) {
-  const min = clampNumber(range?.min ?? fallback.min, fallback.min, fallback.max);
-  const max = clampNumber(range?.max ?? fallback.max, min, fallback.max);
+  const min = clampNumber(range?.min ?? fallback.min, fallback.min, Number.MAX_SAFE_INTEGER);
+  const max = clampNumber(range?.max ?? fallback.max, min, Number.MAX_SAFE_INTEGER);
   return { min, max };
 }
 
@@ -126,8 +181,9 @@ function normalizeSettingsConfig(raw = {}) {
   };
 }
 
-function loadSettingsConfig() {
-  const fileConfig = readSettingsConfigFile();
+function loadSettingsConfig(scenarioKey = DEFAULT_SCENARIO_KEY) {
+  const scenarioConfig = scenarioConfigs[scenarioKey] || scenarioConfigs[DEFAULT_SCENARIO_KEY] || {};
+  const fileConfig = readSettingsConfigFile(scenarioKey);
   return normalizeSettingsConfig({
     defaultSettings: {
       ...(scenarioConfig.defaultSettings || {}),
@@ -209,12 +265,18 @@ function normalizeSettings(settings = {}, settingsConfig = loadSettingsConfig())
   };
 }
 
-function createInitialState(settingsConfig = loadSettingsConfig(), settings = normalizeSettings({}, settingsConfig)) {
+function createInitialState(
+  scenarioKey = DEFAULT_SCENARIO_KEY,
+  settingsConfig = loadSettingsConfig(scenarioKey),
+  settings = normalizeSettings({}, settingsConfig)
+) {
+  const scenario = scenarioFromKey(scenarioKey);
   return {
     sessionId: crypto.randomUUID(),
-    gameId: DEFAULT_SCENARIO.gameId,
-    title: DEFAULT_SCENARIO.title,
-    shortTitle: DEFAULT_SCENARIO.shortTitle,
+    scenarioKey: scenario.key,
+    gameId: scenario.gameId,
+    title: scenario.title,
+    shortTitle: scenario.shortTitle,
     phase: PHASES.LOBBY,
     dashboardView: DASHBOARD_VIEWS.JOIN,
     dashboardAnalyticsView: 'simple',
@@ -266,6 +328,72 @@ function getRolePlayerId(pair, role) {
   return null;
 }
 
+function randomInteger(min, max, random) {
+  const low = Math.ceil(min);
+  const high = Math.floor(max);
+  if (high <= low) return low;
+  return low + Math.floor(random() * (high - low + 1));
+}
+
+function firstMoverRoleForScenario(scenario, roundNumber, random) {
+  if (scenario.firstMoverMode === 'buyer') return 'buyer';
+  if (scenario.firstMoverMode === 'seller') return 'seller';
+  if (roundNumber === 1) return 'buyer';
+  if (roundNumber === 2) return 'seller';
+  return random() < 0.5 ? 'buyer' : 'seller';
+}
+
+function createPairValues(settings, scenario, random) {
+  if (scenario.valueMode !== 'private_random') {
+    return {
+      buyerMax: settings.buyerMax,
+      sellerMin: settings.sellerMin
+    };
+  }
+
+  const low = Math.max(0, settings.sellerMin);
+  const high = Math.max(low + 1, settings.buyerMax);
+  return {
+    buyerMax: randomInteger(low + 1, high, random),
+    sellerMin: randomInteger(low, high - 1, random)
+  };
+}
+
+function offerRangeForPlayer(pair, playerId, settings, scenario) {
+  if (!pair) return null;
+  if (scenario.openData) {
+    return { min: pair.sellerMin, max: pair.buyerMax };
+  }
+
+  const role = pair.buyerId === playerId ? 'buyer' : pair.sellerId === playerId ? 'seller' : null;
+  if (role === 'buyer') return { min: settings.sellerMin, max: pair.buyerMax };
+  if (role === 'seller') return { min: pair.sellerMin, max: Math.max(pair.sellerMin, settings.buyerMax) };
+  return null;
+}
+
+function offerFeasibility(pair, price) {
+  const buyerSurplusIfAccepted = pair.buyerMax - price;
+  const sellerSurplusIfAccepted = price - pair.sellerMin;
+  const totalSurplus = pair.buyerMax - pair.sellerMin;
+  const dealPossible = buyerSurplusIfAccepted >= 0 && sellerSurplusIfAccepted >= 0;
+  let rejectType = dealPossible ? 'possible_but_rejected' : 'impossible';
+  if (price < pair.sellerMin) rejectType = 'below_seller_minimum';
+  if (price > pair.buyerMax) rejectType = 'above_buyer_maximum';
+
+  return {
+    dealPossible,
+    buyerSurplusIfAccepted,
+    sellerSurplusIfAccepted,
+    surplusShareIfAccepted: totalSurplus > 0
+      ? {
+          buyer: buyerSurplusIfAccepted / totalSurplus,
+          seller: sellerSurplusIfAccepted / totalSurplus
+        }
+      : { buyer: 0, seller: 0 },
+    rejectType
+  };
+}
+
 function getTurnState(pair) {
   if (!pair || pairIsSettled(pair)) {
     return {
@@ -290,10 +418,10 @@ function getTurnState(pair) {
   };
 }
 
-function computeDeal(settings, price) {
-  const buyerBenefit = settings.buyerMax - price;
-  const sellerBenefit = price - settings.sellerMin;
-  const totalSurplus = settings.buyerMax - settings.sellerMin;
+function computeDeal(pairOrSettings, price) {
+  const buyerBenefit = pairOrSettings.buyerMax - price;
+  const sellerBenefit = price - pairOrSettings.sellerMin;
+  const totalSurplus = pairOrSettings.buyerMax - pairOrSettings.sellerMin;
 
   return {
     price,
@@ -330,20 +458,28 @@ function publicOfferSummary(offer, players) {
     action: offer.action,
     acceptedBy: offer.acceptedBy || null,
     rejectedBy: offer.rejectedBy || null,
+    rejectType: offer.rejectType || null,
+    blockedBy: offer.blockedBy || null,
+    blockReason: offer.blockReason || null,
     createdAt: offer.createdAt,
     acceptedAt: offer.acceptedAt || null,
-    rejectedAt: offer.rejectedAt || null
+    rejectedAt: offer.rejectedAt || null,
+    blockedAt: offer.blockedAt || null
   };
 }
 
 function summarizePair(pair, players, settings) {
   const buyer = players[pair.buyerId] || null;
   const seller = players[pair.sellerId] || null;
-  const deal = pair.deal ? computeDeal(settings, pair.deal.price) : null;
+  const deal = pair.deal ? computeDeal(pair, pair.deal.price) : null;
   const turnState = getTurnState(pair);
   const offerSummaries = pair.offers.map((offer) => publicOfferSummary(offer, players)).filter(Boolean);
   const firstOffer = offerSummaries.find((offer) => offer.action === 'offer') || null;
   const lastOffer = offerSummaries[offerSummaries.length - 1] || null;
+  const offerForFeasibility = pair.currentOffer || firstOffer || pair.deal;
+  const feasibility = offerForFeasibility
+    ? offerFeasibility(pair, offerForFeasibility.price)
+    : null;
 
   return {
     id: pair.id,
@@ -365,6 +501,11 @@ function summarizePair(pair, players, settings) {
     firstOffer,
     lastOffer,
     offersCount: pair.offers.length,
+    dealPossible: feasibility?.dealPossible ?? null,
+    buyerSurplusIfAccepted: feasibility?.buyerSurplusIfAccepted ?? null,
+    sellerSurplusIfAccepted: feasibility?.sellerSurplusIfAccepted ?? null,
+    surplusShareIfAccepted: feasibility?.surplusShareIfAccepted ?? null,
+    rejectType: pair.rejectType || feasibility?.rejectType || null,
     deal: deal
       ? {
           ...deal,
@@ -377,7 +518,7 @@ function summarizePair(pair, players, settings) {
   };
 }
 
-function createRoundFromPlayers(players, playerOrder, roundNumber, settings, now) {
+function createRoundFromPlayers(players, playerOrder, roundNumber, settings, now, scenario, random) {
   const orderedPlayers = playerOrder
     .map((playerId) => players[playerId])
     .filter(Boolean);
@@ -411,8 +552,9 @@ function createRoundFromPlayers(players, playerOrder, roundNumber, settings, now
     seller.role = 'seller';
     buyer.pairId = pairId;
     seller.pairId = pairId;
-    const firstMoverRole = TRAINING_FLOW.firstMoverRole;
-    const responderRole = TRAINING_FLOW.responderRole;
+    const firstMoverRole = firstMoverRoleForScenario(scenario, roundNumber, random);
+    const responderRole = firstMoverRole === 'buyer' ? 'seller' : 'buyer';
+    const pairValues = createPairValues(settings, scenario, random);
 
     pairs.push({
       id: pairId,
@@ -423,14 +565,15 @@ function createRoundFromPlayers(players, playerOrder, roundNumber, settings, now
       firstMoverId: getRolePlayerId({ buyerId: buyer.id, sellerId: seller.id }, firstMoverRole),
       responderRole,
       responderId: getRolePlayerId({ buyerId: buyer.id, sellerId: seller.id }, responderRole),
-      buyerMax: settings.buyerMax,
-      sellerMin: settings.sellerMin,
-      totalSurplus: settings.buyerMax - settings.sellerMin,
+      buyerMax: pairValues.buyerMax,
+      sellerMin: pairValues.sellerMin,
+      totalSurplus: pairValues.buyerMax - pairValues.sellerMin,
       status: 'waiting_offer',
       currentOffer: null,
       offers: [],
       deal: null,
-      noDealReason: null
+      noDealReason: null,
+      rejectType: null
     });
   }
 
@@ -458,6 +601,13 @@ function buildRoundResult(round, players, settings, reason) {
   const averageSellerBenefit = pairs.length
     ? Number((pairs.reduce((sum, pair) => sum + (pair.deal?.sellerBenefit || 0), 0) / pairs.length).toFixed(1))
     : 0;
+  const possibleButRejected = pairs.filter((pair) => pair.noDealReason === 'possible_but_rejected').length;
+  const impossibleOffers = pairs.filter((pair) => [
+    'impossible',
+    'below_seller_minimum',
+    'above_buyer_maximum',
+    'impossible_timeout'
+  ].includes(pair.noDealReason)).length;
 
   return {
     roundNumber: round.number,
@@ -467,6 +617,8 @@ function buildRoundResult(round, players, settings, reason) {
     averagePrice,
     averageBuyerBenefit,
     averageSellerBenefit,
+    possibleButRejected,
+    impossibleOffers,
     pairs
   };
 }
@@ -484,12 +636,17 @@ function allPairsSettled(round) {
   return round && round.pairs.length > 0 && round.pairs.every(pairIsSettled);
 }
 
-export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
+export function createBuyAndSellGame({ now = () => Date.now(), random = Math.random } = {}) {
   let state = createInitialState();
+
+  function activeScenario() {
+    return scenarioFromKey(state.scenarioKey);
+  }
 
   function logContext() {
     return {
       gameId: state.gameId,
+      scenarioKey: state.scenarioKey,
       phase: state.phase,
       sessionId: state.sessionId,
       roundNumber: state.roundNumber
@@ -549,12 +706,38 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
     return state.settings;
   }
 
+  function selectScenario(scenarioKey) {
+    if (state.phase !== PHASES.LOBBY) {
+      return { error: 'Сценарий можно менять только до старта.' };
+    }
+    if (!SCENARIOS[scenarioKey]) {
+      return { error: 'Неизвестный сценарий.' };
+    }
+
+    const settingsConfig = loadSettingsConfig(scenarioKey);
+    const scenario = scenarioFromKey(scenarioKey);
+    state.scenarioKey = scenario.key;
+    state.gameId = scenario.gameId;
+    state.title = scenario.title;
+    state.shortTitle = scenario.shortTitle;
+    state.settingsConfig = settingsConfig;
+    state.settings = normalizeSettings({}, settingsConfig);
+    state.history = [];
+    state.roundNumber = 0;
+    state.round = null;
+    for (const player of Object.values(state.players)) {
+      resetRoundPlayer(player);
+      player.history = [];
+    }
+    return { ok: true, scenario: publicScenario(scenario), settings: state.settings };
+  }
+
   function reloadSettingsFromFile({ applyDefaults = false } = {}) {
     if (![PHASES.LOBBY, PHASES.RESULT, PHASES.GAME_OVER].includes(state.phase)) {
       return { ok: false, skipped: true, reason: 'round_in_progress', settings: state.settings };
     }
 
-    const settingsConfig = loadSettingsConfig();
+    const settingsConfig = loadSettingsConfig(state.scenarioKey);
     state.settingsConfig = settingsConfig;
     state.settings = normalizeSettings(applyDefaults ? {} : state.settings, settingsConfig);
     return { ok: true, settings: state.settings, settingsControls: publicSettingsControls(settingsConfig) };
@@ -581,7 +764,15 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
       player.lastResult = null;
     }
     state.history = [];
-    state.round = createRoundFromPlayers(state.players, state.playerOrder, state.roundNumber, state.settings, now);
+    state.round = createRoundFromPlayers(
+      state.players,
+      state.playerOrder,
+      state.roundNumber,
+      state.settings,
+      now,
+      activeScenario(),
+      random
+    );
     state.phase = PHASES.DECISION;
     state.dashboardView = DASHBOARD_VIEWS.SUMMARY;
     state.timerEndsAt = now() + state.settings.dealSeconds * 1000;
@@ -592,6 +783,7 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
 
   function submitOffer(playerId, price) {
     const pair = getPairByPlayer(state.round, playerId);
+    const scenario = activeScenario();
     if (state.phase !== PHASES.DECISION || state.isPaused || !pair || pairIsSettled(pair)) {
       return { error: 'Сейчас нельзя предложить цену.' };
     }
@@ -601,12 +793,14 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
       return { error: 'Введите цену числом.' };
     }
 
-    const normalizedPrice = clampNumber(price, state.settings.sellerMin, state.settings.buyerMax);
-    if (requestedPrice < state.settings.sellerMin) {
-      return { error: `Цена слишком низкая для Seller. Seller не может продать ниже ${state.settings.sellerMin}.` };
+    const offerRange = offerRangeForPlayer(pair, playerId, state.settings, scenario);
+    if (!offerRange) return { error: 'У вас пока нет пары.' };
+    const normalizedPrice = clampNumber(price, offerRange.min, offerRange.max);
+    if (requestedPrice < offerRange.min) {
+      return { error: `Цена слишком низкая. Минимум для вашей роли: ${offerRange.min}.` };
     }
-    if (requestedPrice > state.settings.buyerMax) {
-      return { error: `Цена слишком высокая для Buyer. Buyer не может купить дороже ${state.settings.buyerMax}.` };
+    if (requestedPrice > offerRange.max) {
+      return { error: `Цена слишком высокая. Максимум для вашей роли: ${offerRange.max}.` };
     }
 
     const partnerId = getPartnerId(pair, playerId);
@@ -615,7 +809,7 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
       return { error: 'Цена уже отправлена. Партнер должен принять или отклонить.' };
     }
     if (pair.firstMoverId !== playerId) {
-      return { error: 'Первую цену в этом раунде предлагает Buyer. Seller отвечает.' };
+      return { error: `Первую цену в этом раунде предлагает ${pair.firstMoverRole === 'buyer' ? 'Buyer' : 'Seller'}.` };
     }
 
     const offer = {
@@ -632,7 +826,7 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
     return {
       ok: true,
       offer: publicOffer(offer, state.players),
-      dealPreview: computeDeal(state.settings, normalizedPrice)
+      dealPreview: computeDeal(pair, normalizedPrice)
     };
   }
 
@@ -646,6 +840,22 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
     }
 
     const acceptedOffer = pair.currentOffer;
+    const feasibility = offerFeasibility(pair, acceptedOffer.price);
+    if (!feasibility.dealPossible) {
+      const message = acceptedOffer.price < pair.sellerMin
+        ? `Цена ниже минимума Seller (${pair.sellerMin}). Сделку нельзя принять.`
+        : `Цена выше максимума Buyer (${pair.buyerMax}). Сделку нельзя принять.`;
+      pair.offers.push({
+        ...acceptedOffer,
+        action: 'blocked',
+        blockedBy: playerId,
+        blockedAt: now(),
+        blockReason: feasibility.rejectType
+      });
+      pair.rejectType = feasibility.rejectType;
+      return { error: message, blocked: true, rejectType: feasibility.rejectType };
+    }
+
     pair.deal = {
       price: acceptedOffer.price,
       acceptedBy: playerId,
@@ -656,7 +866,7 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
     pair.currentOffer = null;
     pair.status = 'deal';
 
-    const deal = computeDeal(state.settings, pair.deal.price);
+    const deal = computeDeal(pair, pair.deal.price);
     const buyer = state.players[pair.buyerId];
     const seller = state.players[pair.sellerId];
     const personalResults = [
@@ -711,10 +921,18 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
       return { error: 'Свое предложение принимает или отклоняет партнер.' };
     }
 
-    pair.offers.push({ ...pair.currentOffer, action: 'rejected', rejectedBy: playerId, rejectedAt: now() });
+    const feasibility = offerFeasibility(pair, pair.currentOffer.price);
+    pair.offers.push({
+      ...pair.currentOffer,
+      action: 'rejected',
+      rejectedBy: playerId,
+      rejectedAt: now(),
+      rejectType: feasibility.rejectType
+    });
     pair.currentOffer = null;
     pair.status = 'no_deal';
-    pair.noDealReason = 'rejected';
+    pair.noDealReason = activeScenario().openData ? 'rejected' : feasibility.rejectType;
+    pair.rejectType = feasibility.rejectType;
 
     if (allPairsSettled(state.round)) {
       finishRound('all_pairs_done');
@@ -747,8 +965,12 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
 
     for (const pair of state.round.pairs) {
       if (!pairIsSettled(pair)) {
+        const feasibility = pair.currentOffer ? offerFeasibility(pair, pair.currentOffer.price) : null;
         pair.status = 'no_deal';
-        pair.noDealReason = reason === 'timer' ? 'timeout' : 'facilitator_finished';
+        pair.noDealReason = reason === 'timer'
+          ? (feasibility?.dealPossible === false ? 'impossible_timeout' : 'timeout')
+          : 'facilitator_finished';
+        pair.rejectType = feasibility?.rejectType || null;
         pair.currentOffer = null;
       }
     }
@@ -772,7 +994,15 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
     }
 
     state.roundNumber += 1;
-    state.round = createRoundFromPlayers(state.players, state.playerOrder, state.roundNumber, state.settings, now);
+    state.round = createRoundFromPlayers(
+      state.players,
+      state.playerOrder,
+      state.roundNumber,
+      state.settings,
+      now,
+      activeScenario(),
+      random
+    );
     state.phase = PHASES.DECISION;
     state.timerEndsAt = now() + state.settings.dealSeconds * 1000;
     state.isPaused = false;
@@ -829,18 +1059,14 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
   }
 
   function basePublicState() {
+    const scenario = activeScenario();
     return {
       gameId: state.gameId,
       title: state.title,
       shortTitle: state.shortTitle,
-      scenario: {
-        id: DEFAULT_SCENARIO.gameId,
-        title: DEFAULT_SCENARIO.title,
-        shortTitle: DEFAULT_SCENARIO.shortTitle,
-        training: true,
-        openData: true,
-        scoring: 'no_ranking'
-      },
+      activeScenarioId: scenario.key,
+      scenario: publicScenario(scenario),
+      scenarios: publicScenarios(),
       phase: state.phase,
       dashboardView: state.dashboardView,
       dashboardAnalyticsView: state.dashboardAnalyticsView,
@@ -860,6 +1086,7 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
   }
 
   function publicStateForTeacher() {
+    const scenario = activeScenario();
     return {
       ...basePublicState(),
       players: publicPlayers(),
@@ -872,7 +1099,7 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
             result: state.round.result
           }
         : null,
-      teacherHints: DEFAULT_SCENARIO.teacherHints
+      teacherHints: scenario.teacherHints
     };
   }
 
@@ -890,12 +1117,39 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
     };
   }
 
+  function publicPairForPlayer(pair, playerId) {
+    if (!pair) return null;
+    const scenario = activeScenario();
+    const pairSummary = summarizePair(pair, state.players, state.settings);
+    const offerRange = offerRangeForPlayer(pair, playerId, state.settings, scenario);
+    if (scenario.openData) {
+      return {
+        ...pairSummary,
+        openData: true,
+        offerRange
+      };
+    }
+
+    const role = pair.buyerId === playerId ? 'buyer' : pair.sellerId === playerId ? 'seller' : null;
+    return {
+      ...pairSummary,
+      openData: false,
+      hiddenPartnerData: true,
+      offerRange,
+      buyerMax: role === 'buyer' || pairIsSettled(pair) ? pair.buyerMax : null,
+      sellerMin: role === 'seller' || pairIsSettled(pair) ? pair.sellerMin : null,
+      totalSurplus: pairIsSettled(pair) ? pair.totalSurplus : null,
+      dealPossible: pairIsSettled(pair) ? pairSummary.dealPossible : null,
+      buyerSurplusIfAccepted: role === 'buyer' || pairIsSettled(pair) ? pairSummary.buyerSurplusIfAccepted : null,
+      sellerSurplusIfAccepted: role === 'seller' || pairIsSettled(pair) ? pairSummary.sellerSurplusIfAccepted : null
+    };
+  }
+
   function publicStateForPlayer(playerId) {
     const player = state.players[playerId] || null;
     const pair = getPairByPlayer(state.round, playerId);
     const partnerId = getPartnerId(pair, playerId);
     const partner = partnerId ? state.players[partnerId] : null;
-    const pairSummary = pair ? summarizePair(pair, state.players, state.settings) : null;
 
     return {
       ...basePublicState(),
@@ -919,7 +1173,7 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
             history: player.history
           }
         : null,
-      pair: pairSummary,
+      pair: publicPairForPlayer(pair, playerId),
       round: state.round
         ? {
             number: state.round.number,
@@ -944,6 +1198,7 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
     reloadSettingsFromFile,
     removePlayers,
     reset,
+    selectScenario,
     start,
     submitOffer,
     togglePause,
@@ -953,4 +1208,11 @@ export function createBuyAndSellGame({ now = () => Date.now() } = {}) {
   };
 }
 
-export { DASHBOARD_VIEWS, DEFAULT_SCENARIO, PHASES, normalizeSettings, normalizeSettingsConfig };
+export {
+  DASHBOARD_VIEWS,
+  DEFAULT_SCENARIO,
+  PHASES,
+  SCENARIOS,
+  normalizeSettings,
+  normalizeSettingsConfig
+};

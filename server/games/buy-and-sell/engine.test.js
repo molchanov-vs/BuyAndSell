@@ -187,6 +187,83 @@ test('odd player becomes observer for the training round', () => {
   assert.equal(extraState.progress.unpairedCount, 1);
 });
 
+test('scenario 2 hides partner values from players and allows risky first offers', () => {
+  const game = createBuyAndSellGame({ random: () => 0.5 });
+  assert.equal(game.selectScenario('scenario-2').ok, true);
+  game.updateSettings({ buyerMax: 10, sellerMin: 5 });
+  const buyer = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
+
+  assert.equal(game.start().ok, true);
+
+  const buyerState = game.publicStateForPlayer(buyer.id);
+  const sellerState = game.publicStateForPlayer(seller.id);
+  assert.equal(buyerState.scenario.openData, false);
+  assert.equal(buyerState.pair.firstMoverRole, 'buyer');
+  assert.equal(Number.isFinite(buyerState.pair.buyerMax), true);
+  assert.equal(buyerState.pair.sellerMin, null);
+  assert.equal(sellerState.pair.buyerMax, null);
+  assert.equal(Number.isFinite(sellerState.pair.sellerMin), true);
+
+  const riskyOffer = buyerState.pair.sellerMin === null
+    ? game.submitOffer(buyer.id, buyerState.pair.offerRange.min)
+    : null;
+  assert.equal(riskyOffer.ok, true);
+  assert.equal(riskyOffer.dealPreview.sellerBenefit < 0, true);
+
+  const blocked = game.acceptOffer(seller.id);
+  assert.equal(blocked.blocked, true);
+  assert.match(blocked.error, /минимума Seller/);
+
+  const rejected = game.rejectOffer(seller.id);
+  assert.equal(rejected.ok, true);
+  const teacherState = game.publicStateForTeacher();
+  assert.equal(teacherState.phase, 'result');
+  assert.equal(teacherState.round.result.impossibleOffers, 1);
+  assert.equal(teacherState.round.result.pairs[0].noDealReason, 'below_seller_minimum');
+});
+
+test('scenario 2 uses teacher configured price bounds for private values and offers', () => {
+  const game = createBuyAndSellGame({ random: () => 0.5 });
+  assert.equal(game.selectScenario('scenario-2').ok, true);
+  const settings = game.updateSettings({ buyerMax: 100, sellerMin: 60 });
+  assert.equal(settings.buyerMax, 100);
+  assert.equal(settings.sellerMin, 60);
+  const buyer = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
+  assert.equal(game.start().ok, true);
+
+  const buyerState = game.publicStateForPlayer(buyer.id);
+  const sellerState = game.publicStateForPlayer(seller.id);
+  const teacherState = game.publicStateForTeacher();
+  assert.equal(buyerState.pair.offerRange.min, 60);
+  assert.equal(sellerState.pair.offerRange.max, 100);
+  assert.ok(teacherState.pairs[0].buyerMax >= 60);
+  assert.ok(teacherState.pairs[0].buyerMax <= 100);
+  assert.ok(teacherState.pairs[0].sellerMin >= 60);
+  assert.ok(teacherState.pairs[0].sellerMin <= 100);
+  assert.match(game.submitOffer(buyer.id, 12).error, /Минимум/);
+});
+
+test('scenario 2 changes first mover from buyer to seller in round two', () => {
+  const game = createBuyAndSellGame({ random: () => 0.5 });
+  game.selectScenario('scenario-2');
+  game.updateSettings({ roundsTotal: 2, buyerMax: 10, sellerMin: 5 });
+  const firstPlayer = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const secondPlayer = game.addOrReconnectPlayer({ name: 'Борис' }).player;
+  game.start();
+
+  let teacherState = game.publicStateForTeacher();
+  assert.equal(teacherState.pairs[0].firstMoverRole, 'buyer');
+  assert.equal(game.submitOffer(teacherState.pairs[0].firstMoverId, teacherState.pairs[0].sellerMin).ok, true);
+  assert.equal(game.acceptOffer(teacherState.pairs[0].responderId).ok, true);
+  assert.equal(game.nextRound().ok, true);
+
+  teacherState = game.publicStateForTeacher();
+  assert.equal(teacherState.pairs[0].firstMoverRole, 'seller');
+  assert.equal(new Set([firstPlayer.id, secondPlayer.id]).has(teacherState.pairs[0].firstMoverId), true);
+});
+
 test('bot controller seeds 10 buy/sell pairs for simulation', () => {
   const game = createBuyAndSellGame();
   const bots = createBuyAndSellBotController({ game });

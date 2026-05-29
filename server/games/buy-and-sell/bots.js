@@ -208,7 +208,13 @@ export function createBuyAndSellBotController({
     return publicState();
   }
 
-  function chooseOfferPrice(pair) {
+  function chooseOfferPrice(pair, state) {
+    if (state.scenario?.openData === false) {
+      if (pair.turnRole === 'buyer') {
+        return randomInteger(state.settings.sellerMin, pair.buyerMax, random);
+      }
+      return randomInteger(pair.sellerMin, Math.max(pair.sellerMin, state.settings.buyerMax), random);
+    }
     return randomInteger(pair.sellerMin, pair.buyerMax, random);
   }
 
@@ -219,7 +225,7 @@ export function createBuyAndSellBotController({
     const pair = state.pairs.find((item) => item.id === pairId);
     if (!pair || pair.currentOffer || pair.status !== 'waiting_offer' || !isBotPlayer(pair.turnPlayerId, state)) return;
 
-    const price = chooseOfferPrice(pair);
+    const price = chooseOfferPrice(pair, state);
     const result = game.submitOffer(pair.turnPlayerId, price);
     recordAction({
       event: 'bot_offer_price',
@@ -242,7 +248,8 @@ export function createBuyAndSellBotController({
     const offer = pair?.currentOffer;
     if (!pair || !offer || offer.id !== offerId || !isBotPlayer(offer.responderId, state)) return;
 
-    const accepted = random() < botSettings.acceptProbability;
+    const canAccept = pair.dealPossible !== false;
+    const accepted = canAccept && random() < botSettings.acceptProbability;
     const result = accepted
       ? game.acceptOffer(offer.responderId)
       : game.rejectOffer(offer.responderId);

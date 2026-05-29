@@ -1,0 +1,34 @@
+{
+  "description": "Изменяемые параметры Scenario 2. buyerMax задает максимальную цену сценария, sellerMin задает минимальную цену сценария; приватные значения и предложения остаются внутри этого коридора.",
+  "defaultSettings": {
+    "roundsTotal": 2,
+    "buyerMax": 100,
+    "sellerMin": 60,
+    "dealSeconds": 60
+  },
+  "options": {
+    "roundsTotal": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "dealSeconds": [
+      45,
+      60,
+      90,
+      120
+    ]
+  },
+  "ranges": {
+    "buyerMax": {
+      "min": 1,
+      "max": 1000
+    },
+    "sellerMin": {
+      "min": 0,
+      "max": 999
+    }
+  }
+}

@@ -72,7 +72,7 @@ function clampPrice(value, min, max) {
 }
 
 function dealMath(pair, price) {
-  if (!pair) return null;
+  if (!pair || pair.buyerMax == null || pair.sellerMin == null) return null;
   const totalSurplus = pair.totalSurplus || Math.max(0, pair.buyerMax - pair.sellerMin);
   const normalizedPrice = clampPrice(price, pair.sellerMin, pair.buyerMax);
   return {
@@ -83,6 +83,42 @@ function dealMath(pair, price) {
     buyerShare: totalSurplus > 0 ? (pair.buyerMax - normalizedPrice) / totalSurplus : 0,
     sellerShare: totalSurplus > 0 ? (normalizedPrice - pair.sellerMin) / totalSurplus : 0
   };
+}
+
+function privateProfitPreview(pair, role, price) {
+  if (!pair) return null;
+  if (role === 'buyer' && Number.isFinite(pair.buyerMax)) {
+    return {
+      label: 'Твоя выгода при сделке',
+      value: pair.buyerMax - price,
+      note: `Твой максимум: ${pair.buyerMax}`
+    };
+  }
+  if (role === 'seller' && Number.isFinite(pair.sellerMin)) {
+    return {
+      label: 'Твоя выгода при сделке',
+      value: price - pair.sellerMin,
+      note: `Твой минимум: ${pair.sellerMin}`
+    };
+  }
+  return null;
+}
+
+function offerAcceptanceForRole(pair, role, price) {
+  if (!pair) return { canAccept: true, message: '' };
+  if (role === 'buyer' && Number.isFinite(pair.buyerMax) && price > pair.buyerMax) {
+    return {
+      canAccept: false,
+      message: `Цена выше твоего максимума ${pair.buyerMax}. Принять нельзя.`
+    };
+  }
+  if (role === 'seller' && Number.isFinite(pair.sellerMin) && price < pair.sellerMin) {
+    return {
+      canAccept: false,
+      message: `Цена ниже твоего минимума ${pair.sellerMin}. Принять нельзя.`
+    };
+  }
+  return { canAccept: true, message: '' };
 }
 
 function roleLabel(role) {
@@ -264,7 +300,7 @@ function buildSessionAnalytics(history = [], players = []) {
     for (const pair of round.pairs || []) {
       const buyer = getPlayer(pair.buyer);
       const seller = getPlayer(pair.seller);
-      const pairSurplus = Number(pair.totalSurplus ?? pair.deal?.totalSurplus ?? 0);
+      const pairSurplus = Math.max(0, Number(pair.totalSurplus ?? pair.deal?.totalSurplus ?? 0));
       possibleSurplus += pairSurplus;
       roundPossibleSurplus += pairSurplus;
       totalPairs += 1;
@@ -510,9 +546,9 @@ function WaitingRoom({ state }) {
         <div className="statusPills">
           <span>{state.playerCount} игроков</span>
           <span>{Math.floor(state.playerCount / 2)} пар</span>
-          <span>Training Mode</span>
+          <span>{state.scenario?.shortTitle || 'Scenario'}</span>
         </div>
-        <p className="muted">Ведущий запустит первый тренировочный раунд.</p>
+        <p className="muted">Ведущий запустит выбранный сценарий.</p>
       </section>
     </Shell>
   );
@@ -522,13 +558,15 @@ function DealScreen({ state, error }) {
   const now = useNow();
   const pair = state.pair;
   const me = state.me;
-  const [price, setPrice] = useState(pair ? Math.round((pair.buyerMax + pair.sellerMin) / 2) : 0);
+  const initialRange = pair?.offerRange || { min: 0, max: 10 };
+  const [price, setPrice] = useState(Math.round((initialRange.min + initialRange.max) / 2));
 
   useEffect(() => {
     if (pair && !pair.deal) {
-      setPrice(pair.currentOffer?.price ?? Math.round((pair.buyerMax + pair.sellerMin) / 2));
+      const range = pair.offerRange || { min: 0, max: 10 };
+      setPrice(pair.currentOffer?.price ?? Math.round((range.min + range.max) / 2));
     }
-  }, [pair?.id, pair?.buyerMax, pair?.sellerMin, pair?.currentOffer?.id]);
+  }, [pair?.id, pair?.offerRange?.min, pair?.offerRange?.max, pair?.currentOffer?.id]);
 
   if (me.role === 'observer' || !pair) {
     return (
@@ -542,10 +580,12 @@ function DealScreen({ state, error }) {
     );
   }
 
-  const min = pair.sellerMin;
-  const max = pair.buyerMax;
+  const isOpenData = pair.openData !== false;
+  const min = pair.offerRange?.min ?? pair.sellerMin ?? 0;
+  const max = pair.offerRange?.max ?? pair.buyerMax ?? 10;
   const normalizedPrice = clampPrice(price, min, max);
   const preview = dealMath(pair, normalizedPrice);
+  const privatePreview = isOpenData ? null : privateProfitPreview(pair, me.role, normalizedPrice);
   const currentOffer = pair.currentOffer;
   const incomingOffer = currentOffer && currentOffer.responderId === me.playerId;
   const ownOffer = currentOffer && currentOffer.proposerId === me.playerId;
@@ -584,24 +624,7 @@ function DealScreen({ state, error }) {
             <p>{me.partner ? `Партнер: ${me.partner.name}` : 'Пара назначается системой'}</p>
           </section>
 
-          <section className="numbersCard">
-            <div>
-              <span>Buyer максимум</span>
-              <strong>{pair.buyerMax}</strong>
-            </div>
-            <div>
-              <span>Seller минимум</span>
-              <strong>{pair.sellerMin}</strong>
-            </div>
-            <div>
-              <span>Общий выигрыш</span>
-              <strong>{pair.totalSurplus}</strong>
-            </div>
-            <div>
-              <span>Первый ход</span>
-              <strong>{firstMoverLabel}</strong>
-            </div>
-          </section>
+          <RoundNumbersCard pair={pair} me={me} firstMoverLabel={firstMoverLabel} />
 
           <section className="panel pricePanel">
             <div className="sectionHeader">
@@ -635,7 +658,7 @@ function DealScreen({ state, error }) {
               <span>{max}</span>
             </div>
 
-            <BenefitBar deal={preview} />
+            {isOpenData ? <BenefitBar deal={preview} /> : <PrivateProfitPreview preview={privatePreview} />}
 
             <div className="dealActions">
               <button className={canSubmitOffer ? 'primary big' : 'ghost big'} disabled={!canSubmitOffer} onClick={submitOffer}>
@@ -650,7 +673,13 @@ function DealScreen({ state, error }) {
             ) : isFinished ? (
               <NoDealSummary />
             ) : incomingOffer ? (
-              <IncomingOffer offer={currentOffer} pair={pair} onAccept={() => socket.emit('accept_offer')} onReject={() => socket.emit('reject_offer')} />
+              <IncomingOffer
+                offer={currentOffer}
+                pair={pair}
+                role={me.role}
+                onAccept={() => socket.emit('accept_offer')}
+                onReject={() => socket.emit('reject_offer')}
+              />
             ) : ownOffer ? (
               <PendingOffer offer={currentOffer} pair={pair} />
             ) : (
@@ -661,6 +690,66 @@ function DealScreen({ state, error }) {
         </div>
       </section>
     </Shell>
+  );
+}
+
+function RoundNumbersCard({ pair, me, firstMoverLabel }) {
+  if (pair.openData === false) {
+    const privateLabel = me.role === 'buyer' ? 'Твой максимум' : 'Твой минимум';
+    const privateValue = me.role === 'buyer' ? pair.buyerMax : pair.sellerMin;
+
+    return (
+      <section className="numbersCard">
+        <div>
+          <span>{privateLabel}</span>
+          <strong>{privateValue}</strong>
+        </div>
+        <div>
+          <span>Данные партнера</span>
+          <strong>?</strong>
+        </div>
+        <div>
+          <span>Диапазон цены</span>
+          <strong>{pair.offerRange?.min}-{pair.offerRange?.max}</strong>
+        </div>
+        <div>
+          <span>Первый ход</span>
+          <strong>{firstMoverLabel}</strong>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="numbersCard">
+      <div>
+        <span>Buyer максимум</span>
+        <strong>{pair.buyerMax}</strong>
+      </div>
+      <div>
+        <span>Seller минимум</span>
+        <strong>{pair.sellerMin}</strong>
+      </div>
+      <div>
+        <span>Общий выигрыш</span>
+        <strong>{pair.totalSurplus}</strong>
+      </div>
+      <div>
+        <span>Первый ход</span>
+        <strong>{firstMoverLabel}</strong>
+      </div>
+    </section>
+  );
+}
+
+function PrivateProfitPreview({ preview }) {
+  if (!preview) return null;
+  return (
+    <div className="privatePreview">
+      <span>{preview.label}</span>
+      <strong>{preview.value}</strong>
+      <small>{preview.note}. Данные партнера скрыты.</small>
+    </div>
   );
 }
 
@@ -683,16 +772,19 @@ function BenefitBar({ deal }) {
   );
 }
 
-function IncomingOffer({ offer, pair, onAccept, onReject }) {
+function IncomingOffer({ offer, pair, role, onAccept, onReject }) {
   const deal = dealMath(pair, offer.price);
+  const privatePreview = pair.openData === false ? privateProfitPreview(pair, role, offer.price) : null;
+  const acceptance = offerAcceptanceForRole(pair, role, offer.price);
 
   return (
     <div className="stack">
       <p className="eyebrow">Предложение партнера</p>
       <h2>{offer.price} монет</h2>
-      <BenefitBar deal={deal} />
+      {pair.openData === false ? <PrivateProfitPreview preview={privatePreview} /> : <BenefitBar deal={deal} />}
+      {!acceptance.canAccept && <p className="error">{acceptance.message}</p>}
       <div className="twoButtons">
-        <button className="success" onClick={onAccept}>Принять</button>
+        <button className="success" disabled={!acceptance.canAccept} onClick={onAccept}>Принять</button>
         <button className="danger" onClick={onReject}>Отклонить</button>
       </div>
     </div>
@@ -706,7 +798,11 @@ function PendingOffer({ offer, pair }) {
     <div className="stack">
       <p className="eyebrow">Цена отправлена</p>
       <h2>{offer.price} монет</h2>
-      <BenefitBar deal={deal} />
+      {pair.openData === false ? (
+        <p className="muted">Партнер видит только свое приватное значение и решает, подходит ли цена.</p>
+      ) : (
+        <BenefitBar deal={deal} />
+      )}
       <p className="muted">Ждем ответ партнера.</p>
     </div>
   );
@@ -747,7 +843,7 @@ function DealSummary({ pair, currentPlayerId }) {
           <strong>{partnerBenefit}</strong>
         </div>
       </div>
-      <p className="muted">Training Mode не идет в общий счет.</p>
+      <p className="muted">{pair.openData === false ? 'Прибыль идет в итог сценария.' : 'Training Mode не идет в общий счет.'}</p>
     </div>
   );
 }
@@ -768,7 +864,7 @@ function PlayerResult({ state }) {
     <Shell>
       <section className="panel resultPanel">
         <p className="eyebrow gameTitle">Buy & Sell</p>
-        <h1>{state.phase === 'game_over' ? 'Training Mode завершен' : 'Итоги пары'}</h1>
+        <h1>{state.phase === 'game_over' ? 'Сценарий завершен' : 'Итоги пары'}</h1>
         {pair?.deal ? (
           <DealSummary pair={pair} currentPlayerId={state.me.playerId} />
         ) : (
@@ -877,6 +973,7 @@ function TeacherApp({ state, error, setError }) {
   const dealSecondsOptions = controls.dealSecondsOptions || [60, 90, 120, 180];
   const buyerMaxRange = controls.buyerMaxRange || { min: 1, max: 100 };
   const sellerMinRange = controls.sellerMinRange || { min: 0, max: 99 };
+  const scenarios = state.scenarios || [];
   const canStart = state.phase === 'lobby' && state.playerCount >= 2;
   const canFinish = state.phase === 'decision';
   const canNext = state.phase === 'result';
@@ -887,7 +984,7 @@ function TeacherApp({ state, error, setError }) {
       <section className="teacherHeader">
         <div>
           <p className="eyebrow gameTitle">Buy & Sell</p>
-          <h1>Scenario 1: Training Mode</h1>
+          <h1>{state.scenario?.title || 'Buy & Sell'}</h1>
         </div>
         <div className="teacherState">
           <span>{phaseLabel(state.phase)}</span>
@@ -944,6 +1041,27 @@ function TeacherApp({ state, error, setError }) {
             {error && <p className="error">{error}</p>}
           </section>
 
+          <section className="panel">
+            <p className="eyebrow">Сценарий</p>
+            <label>
+              Режим игры
+              <select
+                disabled={state.phase !== 'lobby'}
+                value={state.activeScenarioId}
+                onChange={(event) => socket.emit('teacher_scenario', { scenarioId: event.target.value })}
+              >
+                {scenarios.map((scenario) => (
+                  <option key={scenario.id} value={scenario.id}>{scenario.shortTitle}</option>
+                ))}
+              </select>
+            </label>
+            <p className="muted scenarioNote">
+              {state.scenario?.openData === false
+                ? 'Закрытые данные: все цены остаются в заданном диапазоне, но приватное значение партнера скрыто.'
+                : 'Открытые данные: оба игрока видят весь диапазон сделки.'}
+            </p>
+          </section>
+
           <BotControlPanel bots={bots} phase={state.phase} />
 
           <section className="panel">
@@ -957,7 +1075,7 @@ function TeacherApp({ state, error, setError }) {
               </select>
             </label>
             <label>
-              Buyer максимум
+              {state.scenario?.openData === false ? 'Максимальная цена' : 'Buyer максимум'}
               <input
                 disabled={state.phase === 'decision'}
                 type="text"
@@ -971,7 +1089,7 @@ function TeacherApp({ state, error, setError }) {
               />
             </label>
             <label>
-              Seller минимум
+              {state.scenario?.openData === false ? 'Минимальная цена' : 'Seller минимум'}
               <input
                 disabled={state.phase === 'decision'}
                 type="text"
@@ -1381,7 +1499,7 @@ function DashboardResults({ state }) {
       <section className="dashboardSummary richDashboard">
         <header className="dashboardHero">
           <div>
-            <p className="eyebrow gameTitle">Training Mode</p>
+            <p className="eyebrow gameTitle">{state.scenario?.shortTitle || 'Buy & Sell'}</p>
             <h1>Итоги сессии</h1>
             <p className="dashboardSubline">
               {analytics.rounds.length} раундов · {analytics.players.length} игроков · {analytics.completedDeals}/{analytics.totalPairs} сделок
@@ -1701,7 +1819,7 @@ function DashboardApp({ state }) {
       <section className="dashboardSummary">
         <div className="dashboardTopline">
           <div>
-            <p className="eyebrow gameTitle">Training Mode</p>
+            <p className="eyebrow gameTitle">{state.scenario?.shortTitle || 'Buy & Sell'}</p>
             <h1>Buyer and Seller</h1>
           </div>
           <div className="dashboardMetric">

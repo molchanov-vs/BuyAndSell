@@ -32,6 +32,7 @@ The server is authoritative. Clients may request actions, but scoring, phase tra
 - Do not introduce a database unless persistence across server restarts is a stated requirement.
 - Do not add authentication systems beyond the simple teacher password unless requested.
 - Keep one active classroom session per server process unless multi-room support is explicitly requested.
+- Keep scenario selection inside the teacher panel; switching scenarios is a lobby-time operation, not a separate room system.
 - Use JSON files for editable lesson content, hints, names, scenarios, or project labels.
 - Treat `/Users/molchanov/Documents/MindLab/scripts` as the authoritative source for game scripts/scenarios; local `./docs` files are template or support materials unless the user says otherwise.
 - Keep the Socket.IO event contract small and explicit.

@@ -113,6 +113,14 @@ export function attachBuyAndSellGame(io) {
       emitState();
     });
 
+    socket.on('teacher_scenario', (payload = {}) => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = game.selectScenario(payload.scenarioId);
+      if (result.error) socket.emit('join_error', { message: result.error });
+      log('teacher_scenario_selected', { requestedScenarioId: payload.scenarioId, result });
+      emitState();
+    });
+
     socket.on('teacher_dashboard_view', (payload = {}) => {
       if (!teacherSockets.has(socket.id)) return;
       const dashboardView = game.updateDashboardView(payload.view);
