@@ -1,4 +1,4 @@
-import { createBuyAndSellGame } from './engine.js';
+import { createBuyAndSellGame, PHASES } from './engine.js';
 import { createBuyAndSellBotController } from './bots.js';
 import { isTeacherPasswordValid } from '../../platform/teacherAuth.js';
 import { createEventLogger } from '../../platform/eventLog.js';
@@ -10,6 +10,8 @@ export function attachBuyAndSellGame(io) {
   const studentSockets = new Map();
   const teacherSockets = new Set();
   const dashboardSockets = new Set();
+  let latestAiInsights = null;
+  let pendingAiInsightsKey = null;
 
   function log(event, payload = {}) {
     eventLog.write(event, {
@@ -31,11 +33,99 @@ export function attachBuyAndSellGame(io) {
     };
   }
 
-  function emitState() {
-    bots.handleStateChanged();
+  function aiInsightsKey(state) {
+    const history = state?.history || [];
+    const lastRound = history[history.length - 1];
+    if (!lastRound?.roundNumber) return null;
+    return `${state.sessionId}:${state.activeScenarioId}:${lastRound.roundNumber}:${history.length}`;
+  }
+
+  function emitAiInsightsToTeachers(payload) {
+    for (const socketId of teacherSockets) {
+      io.to(socketId).emit('ai_insights', payload);
+    }
+  }
+
+  function emitAiInsightsLoading(payload, targetSocketId = null) {
+    if (targetSocketId) {
+      io.to(targetSocketId).emit('ai_insights_loading', payload);
+      return;
+    }
 
     for (const socketId of teacherSockets) {
-      io.to(socketId).emit('state', publicStateForTeacher());
+      io.to(socketId).emit('ai_insights_loading', payload);
+    }
+  }
+
+  function clearAiInsights() {
+    latestAiInsights = null;
+    pendingAiInsightsKey = null;
+  }
+
+  async function generateAndEmitAiInsights({ state, automatic = false, targetSocketId = null, force = false } = {}) {
+    const key = aiInsightsKey(state);
+    if (!key || (!force && latestAiInsights?.briefKey === key) || pendingAiInsightsKey === key) {
+      if (targetSocketId && latestAiInsights?.briefKey === key) {
+        io.to(targetSocketId).emit('ai_insights', latestAiInsights);
+      }
+      return;
+    }
+
+    pendingAiInsightsKey = key;
+    emitAiInsightsLoading({
+      automatic,
+      roundNumber: state.roundNumber,
+      historyCount: state.history?.length || 0
+    }, targetSocketId);
+
+    const result = await generateAiInsights(state);
+    const currentState = publicStateForTeacher();
+    if (currentState.sessionId !== state.sessionId) {
+      if (pendingAiInsightsKey === key) pendingAiInsightsKey = null;
+      return;
+    }
+
+    const payload = {
+      ...result,
+      automatic,
+      briefKey: key,
+      roundNumber: state.roundNumber,
+      historyCount: state.history?.length || 0
+    };
+    latestAiInsights = payload;
+    if (pendingAiInsightsKey === key) pendingAiInsightsKey = null;
+    log(automatic ? 'teacher_ai_insights_auto_generated' : 'teacher_ai_insights_generated', {
+      source: result.source,
+      status: result.status,
+      model: result.model || null,
+      roundNumber: state.roundNumber,
+      historyCount: state.history?.length || 0,
+      hasError: Boolean(result.errorMessage)
+    });
+
+    if (targetSocketId) {
+      io.to(targetSocketId).emit('ai_insights', payload);
+      return;
+    }
+    emitAiInsightsToTeachers(payload);
+  }
+
+  function maybeGenerateRoundAiInsights(state = publicStateForTeacher()) {
+    if (!teacherSockets.size) return;
+    if (![PHASES.RESULT, PHASES.GAME_OVER].includes(state.phase)) return;
+    if (!(state.history || []).length) return;
+    generateAndEmitAiInsights({ state, automatic: true }).catch((error) => {
+      pendingAiInsightsKey = null;
+      log('teacher_ai_insights_auto_failed', { errorMessage: error.message || 'AI brief failed' });
+    });
+  }
+
+  function emitState() {
+    bots.handleStateChanged();
+    const teacherState = publicStateForTeacher();
+
+    for (const socketId of teacherSockets) {
+      io.to(socketId).emit('state', teacherState);
     }
 
     for (const socketId of dashboardSockets) {
@@ -45,6 +135,8 @@ export function attachBuyAndSellGame(io) {
     for (const [socketId, playerId] of studentSockets.entries()) {
       io.to(socketId).emit('state', game.publicStateForPlayer(playerId));
     }
+
+    maybeGenerateRoundAiInsights(teacherState);
   }
 
   setInterval(() => {
@@ -98,7 +190,10 @@ export function attachBuyAndSellGame(io) {
       const settingsReload = game.reloadSettingsFromFile({ applyDefaults: false });
       teacherSockets.add(socket.id);
       log('teacher_joined', { socketId: socket.id, settingsReload });
-      socket.emit('state', publicStateForTeacher());
+      const teacherState = publicStateForTeacher();
+      socket.emit('state', teacherState);
+      if (latestAiInsights) socket.emit('ai_insights', latestAiInsights);
+      maybeGenerateRoundAiInsights(teacherState);
     });
 
     socket.on('join_dashboard', () => {
@@ -118,6 +213,7 @@ export function attachBuyAndSellGame(io) {
       if (!teacherSockets.has(socket.id)) return;
       const result = game.selectScenario(payload.scenarioId);
       if (result.error) socket.emit('join_error', { message: result.error });
+      if (result.ok) clearAiInsights();
       log('teacher_scenario_selected', { requestedScenarioId: payload.scenarioId, result });
       emitState();
     });
@@ -138,20 +234,19 @@ export function attachBuyAndSellGame(io) {
 
     socket.on('teacher_ai_insights', async () => {
       if (!teacherSockets.has(socket.id)) return;
-      const result = await generateAiInsights(publicStateForTeacher());
-      log('teacher_ai_insights_generated', {
-        source: result.source,
-        status: result.status,
-        model: result.model || null,
-        hasError: Boolean(result.errorMessage)
+      await generateAndEmitAiInsights({
+        state: publicStateForTeacher(),
+        automatic: false,
+        targetSocketId: socket.id,
+        force: true
       });
-      socket.emit('ai_insights', result);
     });
 
     socket.on('teacher_start', () => {
       if (!teacherSockets.has(socket.id)) return;
       const result = game.start();
       if (result.error) socket.emit('join_error', { message: result.error });
+      if (result.ok) clearAiInsights();
       log('teacher_started_game', { result });
       emitState();
     });
@@ -185,6 +280,7 @@ export function attachBuyAndSellGame(io) {
       log('teacher_reset_game');
       bots.resetRuntime();
       game.reset();
+      clearAiInsights();
       io.emit('session_reset', {});
       emitState();
     });

@@ -17,33 +17,41 @@ const INSIGHT_SCHEMA = {
     'doNotReveal'
   ],
   properties: {
-    headline: { type: 'string' },
+    headline: { type: 'string', maxLength: 110 },
     severity: { type: 'string', enum: ['good', 'watch', 'critical'] },
     observations: {
       type: 'array',
-      minItems: 2,
-      maxItems: 5,
-      items: { type: 'string' }
+      minItems: 1,
+      maxItems: 2,
+      items: { type: 'string', maxLength: 150 }
     },
     teacherActions: {
       type: 'array',
-      minItems: 2,
-      maxItems: 5,
-      items: { type: 'string' }
+      minItems: 1,
+      maxItems: 2,
+      items: { type: 'string', maxLength: 150 }
     },
     discussionQuestions: {
       type: 'array',
-      minItems: 2,
-      maxItems: 4,
-      items: { type: 'string' }
+      minItems: 1,
+      maxItems: 1,
+      items: { type: 'string', maxLength: 140 }
     },
     doNotReveal: {
       type: 'array',
       minItems: 1,
-      maxItems: 3,
-      items: { type: 'string' }
+      maxItems: 1,
+      items: { type: 'string', maxLength: 150 }
     }
   }
+};
+
+const INSIGHT_LIMITS = {
+  headlineLength: 110,
+  observations: 2,
+  teacherActions: 2,
+  discussionQuestions: 1,
+  doNotReveal: 1
 };
 
 function numberOrNull(value) {
@@ -106,12 +114,16 @@ function normalizeInsightPayload(payload, extra = {}) {
     ok: true,
     generatedAt: new Date().toISOString(),
     ...extra,
-    headline: String(payload?.headline || fallback.headline).slice(0, 180),
+    headline: String(payload?.headline || fallback.headline).slice(0, INSIGHT_LIMITS.headlineLength),
     severity: ['good', 'watch', 'critical'].includes(payload?.severity) ? payload.severity : fallback.severity,
-    observations: normalizeStringList(payload?.observations, fallback.observations, 5),
-    teacherActions: normalizeStringList(payload?.teacherActions, fallback.teacherActions, 5),
-    discussionQuestions: normalizeStringList(payload?.discussionQuestions, fallback.discussionQuestions, 4),
-    doNotReveal: normalizeStringList(payload?.doNotReveal, fallback.doNotReveal, 3)
+    observations: normalizeStringList(payload?.observations, fallback.observations, INSIGHT_LIMITS.observations),
+    teacherActions: normalizeStringList(payload?.teacherActions, fallback.teacherActions, INSIGHT_LIMITS.teacherActions),
+    discussionQuestions: normalizeStringList(
+      payload?.discussionQuestions,
+      fallback.discussionQuestions,
+      INSIGHT_LIMITS.discussionQuestions
+    ),
+    doNotReveal: normalizeStringList(payload?.doNotReveal, fallback.doNotReveal, INSIGHT_LIMITS.doNotReveal)
   };
 }
 
@@ -127,6 +139,25 @@ function highlightBy(deals, selector, order = 'desc') {
   return [...deals].sort((a, b) => (
     order === 'asc' ? selector(a) - selector(b) : selector(b) - selector(a)
   ))[0] || null;
+}
+
+function compactStringList(value, limit = 4) {
+  return (Array.isArray(value) ? value : [])
+    .map((item) => String(item || '').trim())
+    .filter(Boolean)
+    .slice(0, limit);
+}
+
+function normalizeAiBriefConfig(config) {
+  if (!config || typeof config !== 'object') return null;
+  const normalized = {
+    insights: compactStringList(config.insights, 4),
+    teacherActions: compactStringList(config.teacherActions, 3),
+    discussionQuestions: compactStringList(config.discussionQuestions, 2),
+    doNotReveal: compactStringList(config.doNotReveal, 2)
+  };
+
+  return Object.values(normalized).some((items) => items.length) ? normalized : null;
 }
 
 export function buildInsightSnapshot(state = {}) {
@@ -304,7 +335,8 @@ export function buildInsightSnapshot(state = {}) {
       settings: state.settings || {},
       playersTotal: players.length,
       botsTotal: players.filter((player) => player.isBot).length,
-      roundsPlayed: rounds.length
+      roundsPlayed: rounds.length,
+      aiBrief: normalizeAiBriefConfig(state.aiBrief || state.scenario?.aiBrief)
     },
     summary: {
       roundsPlayed: rounds.length,
@@ -360,7 +392,7 @@ function buildEmptyInsight() {
     ],
     teacherActions: [
       'Запустите раунд с игроками или ботами.',
-      'После итогов раунда нажмите кнопку формирования брифа еще раз.'
+      'После итогов раунда дождитесь автоматического брифа.'
     ],
     discussionQuestions: [
       'Какая цена кажется честной для обеих сторон?',
@@ -377,6 +409,7 @@ export function buildLocalInsights(snapshot) {
   const rounds = snapshot.rounds || [];
   const players = snapshot.players || [];
   const leader = players[0] || null;
+  const aiBrief = snapshot.session?.aiBrief || {};
 
   if (!summary.roundsPlayed) {
     return normalizeInsightPayload(buildEmptyInsight(), {
@@ -397,12 +430,15 @@ export function buildLocalInsights(snapshot) {
     : summary.possibleButRejected + summary.impossibleOffers > Math.max(1, summary.completedDeals * 0.35) ? 'watch'
       : 'good';
   const roleSkew = Math.abs((summary.buyerProfitShare || 0.5) - 0.5);
+  const scenarioObservation = aiBrief.insights?.[0]
+    ? `Фокус сценария: ${aiBrief.insights[0]}`
+    : null;
 
   const observations = [
     `Сделки закрылись в ${dealRatePercent}% пар, реализованная выгода рынка — ${efficiencyPercent}%.`,
-    leader
+    scenarioObservation || (leader && snapshot.session?.scoring !== 'no_ranking'
       ? `Лидер: ${leader.name}, прибыль ${leader.totalProfit}, сделок ${leader.deals}.`
-      : 'Лидер пока не определен.',
+      : `Прибыль ролей: Buyer ${buyerSharePercent}%, Seller ${sellerSharePercent}%.`),
     `Прибыль ролей: Buyer ${buyerSharePercent}%, Seller ${sellerSharePercent}%.`,
     dealRateDelta === 0
       ? 'Доля сделок по раундам пока стабильна.'
@@ -416,30 +452,24 @@ export function buildLocalInsights(snapshot) {
   }
 
   const teacherActions = [
-    summary.dealRate < 0.6
+    aiBrief.teacherActions?.[0] || (summary.dealRate < 0.6
       ? 'Разберите 1-2 пары без сделки: была ли цена невозможной или просто неубедительной.'
-      : 'Покажите, какие цены чаще приводили к сделке, и попросите игроков объяснить паттерн.',
-    roleSkew > 0.18
+      : 'Покажите, какие цены чаще приводили к сделке, и попросите игроков объяснить паттерн.'),
+    aiBrief.teacherActions?.[1] || (roleSkew > 0.18
       ? 'Обсудите перекос выгоды между ролями и как менялась бы стратегия при смене роли.'
-      : 'Подчеркните, что выгода распределилась сравнительно ровно между ролями.',
-    summary.leaderGap > (summary.averageProfit || 0) * 2
-      ? 'Спросите лидера, какую эвристику он использовал при выборе цены.'
-      : 'Попросите несколько пар назвать свою логику цены, а не только итог.'
+      : 'Подчеркните, что выгода распределилась сравнительно ровно между ролями.')
   ];
 
   const discussionQuestions = [
-    'Какая информация была самой ценной при выборе цены?',
-    'Где отказ был рациональным, а где игрок потерял возможную прибыль?',
-    snapshot.session?.openData
+    aiBrief.discussionQuestions?.[0] || (snapshot.session?.openData
       ? 'Как открытые данные влияют на честность и скорость сделки?'
-      : 'Как скрытые данные меняют риск первого предложения?'
+      : 'Как скрытые данные меняют риск первого предложения?')
   ];
 
   const doNotReveal = [
-    snapshot.session?.openData
+    aiBrief.doNotReveal?.[0] || (snapshot.session?.openData
       ? 'Не называйте решения отдельных детей как ошибки; обсуждайте пары и стратегии.'
-      : 'Не раскрывайте приватные значения конкретных игроков до педагогического разбора.',
-    'Не показывайте API-ошибки и технические детали классу.'
+      : 'Не раскрывайте приватные значения конкретных игроков до педагогического разбора.')
   ];
 
   return normalizeInsightPayload({
@@ -511,7 +541,7 @@ async function requestOpenAiInsights(snapshot, { apiKey, model, timeoutMs, fetch
       body: JSON.stringify({
         model,
         store: false,
-        max_output_tokens: 1400,
+        max_output_tokens: 700,
         input: [
           {
             role: 'system',
@@ -521,7 +551,9 @@ async function requestOpenAiInsights(snapshot, { apiKey, model, timeoutMs, fetch
                 text: [
                   'Ты аналитик для ведущего учебной игры Buy & Sell.',
                   'Пиши кратко по-русски, на языке фасилитатора.',
+                  'Верни очень короткий бриф: 1 короткий headline, 1-2 наблюдения, 1-2 действия, 1 вопрос классу и 1 пункт "не раскрывать".',
                   'Не выдумывай данные: опирайся только на JSON с метриками.',
+                  'Если в JSON есть session.aiBrief, следуй его фокусам insights, teacherActions, discussionQuestions и doNotReveal.',
                   'Не раскрывай приватные значения конкретных игроков в советах для класса.',
                   'Сфокусируйся на качестве сессии: прибыль, ликвидность, баланс ролей, отказы, стратегия.'
                 ].join(' ')

@@ -914,10 +914,15 @@ function TeacherApp({ state, error, setError }) {
       setAiLoading(false);
       setAiInsights(payload);
     };
+    const handleInsightsLoading = () => {
+      setAiLoading(true);
+    };
 
     socket.on('ai_insights', handleInsights);
+    socket.on('ai_insights_loading', handleInsightsLoading);
     return () => {
       socket.off('ai_insights', handleInsights);
+      socket.off('ai_insights_loading', handleInsightsLoading);
     };
   }, []);
 
@@ -1164,12 +1169,6 @@ function TeacherApp({ state, error, setError }) {
             )}
           </section>
 
-          <section className="panel">
-            <p className="eyebrow">Фокус обсуждения</p>
-            <ul className="hintList">
-              {(state.teacherHints || []).map((hint) => <li key={hint}>{hint}</li>)}
-            </ul>
-          </section>
         </aside>
       </section>
       {resetConfirmOpen && (
@@ -1208,7 +1207,7 @@ function AiBriefPanel({ insights, loading, historyCount, onGenerate }) {
           <h2>Инсайты ведущего</h2>
         </div>
         <button className="primary" disabled={!hasHistory || loading} onClick={onGenerate}>
-          {loading ? 'Анализ...' : 'Сформировать'}
+          {loading ? 'Анализ...' : insights ? 'Обновить' : 'Сформировать'}
         </button>
       </div>
 
@@ -1219,7 +1218,7 @@ function AiBriefPanel({ insights, loading, historyCount, onGenerate }) {
           <div className="aiHeadline">
             <span className={`aiSeverity ${insights.severity}`}>{insightSeverityLabel(insights.severity)}</span>
             <strong>{insights.headline}</strong>
-            <small>{sourceLabel} · {statusNote}</small>
+            <small>{insights.automatic ? 'авто' : 'вручную'} · {sourceLabel} · {statusNote}</small>
           </div>
 
           {insights.configHint && <p className="aiNotice">{insights.configHint}</p>}
@@ -1231,7 +1230,7 @@ function AiBriefPanel({ insights, loading, historyCount, onGenerate }) {
           <AiBriefList title="Не раскрывать" items={insights.doNotReveal} subdued />
         </div>
       ) : (
-        <p className="muted">Готово к анализу {historyCount} раундов.</p>
+        <p className="muted">{loading ? 'Формирую бриф...' : `Готово к анализу ${historyCount} раундов.`}</p>
       )}
     </section>
   );

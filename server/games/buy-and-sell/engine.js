@@ -1097,9 +1097,10 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
             startedAt: state.round.startedAt,
             unpairedPlayerIds: state.round.unpairedPlayerIds,
             result: state.round.result
-          }
+        }
         : null,
-      teacherHints: scenario.teacherHints
+      teacherHints: scenario.teacherHints,
+      aiBrief: scenario.aiBrief || null
     };
   }
 
