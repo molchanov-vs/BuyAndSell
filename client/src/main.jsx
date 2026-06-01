@@ -57,6 +57,28 @@ function useNow(interval = 500) {
   return now;
 }
 
+function useReducedMotion() {
+  const [reducedMotion, setReducedMotion] = useState(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const handleChange = () => setReducedMotion(mediaQuery.matches);
+    handleChange();
+    if (mediaQuery.addEventListener) {
+      mediaQuery.addEventListener('change', handleChange);
+      return () => mediaQuery.removeEventListener('change', handleChange);
+    }
+    mediaQuery.addListener(handleChange);
+    return () => mediaQuery.removeListener(handleChange);
+  }, []);
+
+  return reducedMotion;
+}
+
 function formatTimeLeft(state, now) {
   if (!state?.timerEndsAt) return state?.isPaused ? 'Пауза' : '';
   const seconds = Math.max(0, Math.ceil((state.timerEndsAt - now) / 1000));
@@ -157,6 +179,12 @@ function formatSignedPercent(value) {
 function formatNumber(value) {
   if (!Number.isFinite(value)) return '-';
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
+function formatProfit(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return '0';
+  return number > 0 ? `+${formatNumber(number)}` : formatNumber(number);
 }
 
 function formatCompactNumber(value) {
@@ -778,6 +806,185 @@ function BenefitBar({ deal }) {
   );
 }
 
+function resultFailureCopy(pair, currentPlayerId) {
+  const reason = pair?.noDealReason || '';
+  const rejectedBy = pair?.lastOffer?.rejectedBy || null;
+
+  if (!pair) {
+    return {
+      type: 'failed_no_match',
+      title: 'Раунд завершен',
+      reason: 'Сделки не было'
+    };
+  }
+
+  if (reason.includes('timeout')) {
+    return {
+      type: 'failed_timeout',
+      title: 'Время вышло',
+      reason: 'Сделка не была заключена'
+    };
+  }
+
+  if (['below_seller_minimum', 'above_buyer_maximum', 'impossible', 'impossible_timeout'].includes(reason)) {
+    return {
+      type: 'failed_impossible_price',
+      title: 'Сделка не состоялась',
+      reason: 'Цена не подошла одной из сторон'
+    };
+  }
+
+  if (['rejected', 'possible_but_rejected', 'unknown_reject_possible_deal'].includes(reason) || rejectedBy) {
+    const reasonText = rejectedBy === currentPlayerId
+      ? 'Ты не принял предложение'
+      : rejectedBy
+        ? 'Партнер не принял предложение'
+        : 'Предложение не приняли';
+
+    return {
+      type: 'failed_rejected',
+      title: 'Сделка не состоялась',
+      reason: reasonText
+    };
+  }
+
+  return {
+    type: 'failed_no_match',
+    title: 'Раунд завершен',
+    reason: 'Сделки не было'
+  };
+}
+
+function resultFeedbackForPlayer(pair, me) {
+  const currentPlayerId = me?.playerId;
+  if (pair?.deal) {
+    const isBuyer = pair.buyer?.id === currentPlayerId;
+    const role = isBuyer ? 'buyer' : 'seller';
+    const personalLimit = isBuyer ? pair.buyerMax : pair.sellerMin;
+    const benefit = isBuyer ? pair.deal.buyerBenefit : pair.deal.sellerBenefit;
+    const partnerBenefit = isBuyer ? pair.deal.sellerBenefit : pair.deal.buyerBenefit;
+    const type = benefit > 0 ? 'success_profit' : 'success_zero';
+
+    return {
+      type,
+      dealSuccess: true,
+      title: 'Сделка заключена',
+      amount: `Ты заработал ${formatProfit(benefit)}`,
+      role,
+      benefit,
+      partnerBenefit,
+      price: pair.deal.price,
+      actionLine: isBuyer ? `Ты купил за ${formatNumber(pair.deal.price)}` : `Ты продал за ${formatNumber(pair.deal.price)}`,
+      privateLabel: isBuyer ? 'Твой максимум' : 'Твой минимум',
+      privateValue: personalLimit,
+      partnerVisible: pair.openData !== false,
+      failureReason: null
+    };
+  }
+
+  const failure = resultFailureCopy(pair, currentPlayerId);
+  return {
+    ...failure,
+    dealSuccess: false,
+    amount: 'Ты заработал 0',
+    role: me?.role || 'observer',
+    benefit: 0,
+    price: null,
+    partnerVisible: false,
+    failureReason: pair?.noDealReason || failure.type
+  };
+}
+
+function ResultTransferScene({ feedback }) {
+  return (
+    <div className={`resultTransferScene ${feedback.role === 'seller' ? 'sellerView' : 'buyerView'}`} aria-hidden="true">
+      <div className="transferNode buyerNode">
+        <span>Buyer</span>
+      </div>
+      <div className="transferLane">
+        <div className="tradeCardMini">{formatNumber(feedback.price)}</div>
+        <div className="productToken" />
+        <div className="coinToken coinOne" />
+        <div className="coinToken coinTwo" />
+        <div className="coinToken coinThree" />
+      </div>
+      <div className="transferNode sellerNode">
+        <span>Seller</span>
+      </div>
+    </div>
+  );
+}
+
+function ResultFactGrid({ feedback }) {
+  return (
+    <div className="resultTiles resultFactGrid">
+      <div>
+        <span>Цена сделки</span>
+        <strong>{formatNumber(feedback.price)}</strong>
+      </div>
+      <div>
+        <span>{feedback.role === 'buyer' ? 'Покупка' : 'Продажа'}</span>
+        <strong>{feedback.actionLine}</strong>
+      </div>
+      <div className={feedback.benefit > 0 ? 'positiveTile' : 'neutralTile'}>
+        <span>Твоя выгода</span>
+        <strong>{formatProfit(feedback.benefit)}</strong>
+      </div>
+      <div>
+        <span>{feedback.privateLabel}</span>
+        <strong>{formatNumber(feedback.privateValue)}</strong>
+      </div>
+      {feedback.partnerVisible ? (
+        <div>
+          <span>Выгода партнера</span>
+          <strong>{formatProfit(feedback.partnerBenefit)}</strong>
+        </div>
+      ) : (
+        <div>
+          <span>Данные партнера</span>
+          <strong>Скрыты</strong>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DealResultFeedback({ feedback, settled }) {
+  return (
+    <div className={`resultFeedback ${feedback.type} ${settled ? 'settled' : ''}`}>
+      <div className="resultHero">
+        <p className="eyebrow successText">{feedback.title}</p>
+        <strong className="resultProfit">{feedback.amount}</strong>
+        <p>{feedback.actionLine}</p>
+      </div>
+      <ResultTransferScene feedback={feedback} />
+      <ResultFactGrid feedback={feedback} />
+      <p className="muted resultFooterText">
+        {settled ? 'Ждем следующий раунд.' : 'Фиксируем итог сделки.'}
+      </p>
+    </div>
+  );
+}
+
+function NoDealResultFeedback({ feedback, settled }) {
+  return (
+    <div className={`resultFeedback noDealState ${feedback.type} ${settled ? 'settled' : ''}`}>
+      <div className="resultHero">
+        <p className="eyebrow">Итог раунда</p>
+        <h2>{feedback.title}</h2>
+        <strong className="resultProfit neutralProfit">{feedback.amount}</strong>
+      </div>
+      <div className="noDealResultCard">
+        <span>{feedback.reason}</span>
+        <p>В следующем раунде можно попробовать другую цену.</p>
+      </div>
+      <p className="muted resultFooterText">
+        {settled ? 'Ждем следующий раунд.' : 'Показываем итог без сделки.'}
+      </p>
+    </div>
+  );
+}
+
 function IncomingOffer({ offer, pair, role, onAccept, onReject }) {
   const deal = dealMath(pair, offer.price);
   const privatePreview = pair.openData === false ? privateProfitPreview(pair, role, offer.price) : null;
@@ -828,53 +1035,37 @@ function EmptyOffer({ role, isFirstMover, firstMoverRole }) {
   );
 }
 
-function DealSummary({ pair, currentPlayerId }) {
-  const deal = pair.deal;
-  const isBuyer = pair.buyer?.id === currentPlayerId;
-  const myBenefit = isBuyer ? deal.buyerBenefit : deal.sellerBenefit;
-  const partnerBenefit = isBuyer ? deal.sellerBenefit : deal.buyerBenefit;
-
-  return (
-    <div className="stack">
-      <p className="eyebrow successText">Сделка заключена</p>
-      <h2>{deal.price} монет</h2>
-      <BenefitBar deal={deal} />
-      <div className="resultTiles">
-        <div className="positiveTile">
-          <span>Твоя выгода</span>
-          <strong>{myBenefit}</strong>
-        </div>
-        <div>
-          <span>Выгода партнера</span>
-          <strong>{partnerBenefit}</strong>
-        </div>
-      </div>
-      <p className="muted">{pair.openData === false ? 'Прибыль идет в итог сценария.' : 'Training Mode не идет в общий счет.'}</p>
-    </div>
-  );
-}
-
-function NoDealSummary() {
-  return (
-    <div className="emptyState noDealState">
-      <h2>Сделка не состоялась</h2>
-      <p className="muted">Раунд завершен без общей цены в вашей паре.</p>
-    </div>
-  );
-}
-
 function PlayerResult({ state }) {
   const pair = state.pair || state.round?.result?.pairs?.find((item) => item.id === state.me?.pairId);
+  const reducedMotion = useReducedMotion();
+  const [settled, setSettled] = useState(reducedMotion);
+  const feedback = resultFeedbackForPlayer(pair, state.me);
+
+  useEffect(() => {
+    setSettled(reducedMotion);
+    if (reducedMotion) return undefined;
+    const timer = setTimeout(() => setSettled(true), 1800);
+    return () => clearTimeout(timer);
+  }, [pair?.id, pair?.deal?.price, pair?.noDealReason, state.phase, state.roundNumber, reducedMotion]);
 
   return (
-    <Shell className="playerShell">
-      <section className="panel resultPanel">
+    <Shell className="playerShell resultShell">
+      <section
+        className={`panel resultPanel ${feedback.dealSuccess ? 'dealResultPanel' : 'noDealResultPanel'} ${reducedMotion ? 'reducedMotion' : ''}`}
+        data-feedback-type={feedback.type}
+        data-reduced-motion={reducedMotion ? 'true' : 'false'}
+        data-deal-success={feedback.dealSuccess ? 'true' : 'false'}
+        data-player-surplus={formatNumber(feedback.benefit)}
+        data-partner-surplus-visible={feedback.partnerVisible ? 'true' : 'false'}
+        data-failure-reason={feedback.failureReason || ''}
+        data-animation-duration-ms={reducedMotion ? '1' : '1800'}
+      >
         <p className="eyebrow gameTitle">Buy & Sell</p>
         <h1>{state.phase === 'game_over' ? 'Сценарий завершен' : 'Итоги пары'}</h1>
-        {pair?.deal ? (
-          <DealSummary pair={pair} currentPlayerId={state.me.playerId} />
+        {feedback.dealSuccess ? (
+          <DealResultFeedback feedback={feedback} settled={settled} />
         ) : (
-          <NoDealSummary />
+          <NoDealResultFeedback feedback={feedback} settled={settled} />
         )}
       </section>
     </Shell>

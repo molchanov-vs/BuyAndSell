@@ -576,7 +576,310 @@ label {
 }
 
 .resultPanel {
-  max-width: 760px;
+  max-width: 860px;
+  overflow: hidden;
+}
+
+.resultShell {
+  align-items: center;
+}
+
+.resultFeedback {
+  display: grid;
+  gap: 18px;
+}
+
+.resultHero {
+  display: grid;
+  gap: 8px;
+}
+
+.resultHero h2,
+.resultHero p {
+  margin-bottom: 0;
+}
+
+.resultProfit {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(34, 197, 94, 0.16);
+  color: var(--color-positive-text);
+  font-size: 48px;
+  line-height: 1;
+  overflow-wrap: anywhere;
+  animation: profitPop 900ms ease-out both;
+}
+
+.neutralProfit {
+  background: rgba(164, 194, 196, 0.12);
+  color: #edf8f6;
+}
+
+.resultTransferScene {
+  position: relative;
+  min-height: 170px;
+  display: grid;
+  grid-template-columns: 112px minmax(180px, 1fr) 112px;
+  gap: 14px;
+  align-items: center;
+}
+
+.transferNode {
+  min-height: 86px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(164, 194, 196, 0.2);
+  border-radius: 8px;
+  background: rgba(164, 194, 196, 0.1);
+  color: #dbeafe;
+  font-weight: 900;
+}
+
+.buyerNode {
+  border-color: rgba(56, 189, 248, 0.5);
+  background: var(--color-role-buyer-soft);
+}
+
+.sellerNode {
+  border-color: rgba(245, 158, 11, 0.52);
+  background: var(--color-role-seller-soft);
+}
+
+.resultTransferScene.buyerView .buyerNode,
+.resultTransferScene.sellerView .sellerNode {
+  box-shadow: 0 0 0 2px rgba(237, 248, 246, 0.18);
+}
+
+.transferLane {
+  position: relative;
+  min-height: 150px;
+  border: 1px solid rgba(164, 194, 196, 0.16);
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(164, 194, 196, 0.08), rgba(164, 194, 196, 0.04));
+  overflow: hidden;
+}
+
+.tradeCardMini {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 2;
+  min-width: 88px;
+  padding: 10px 14px;
+  border: 1px solid rgba(77, 216, 232, 0.45);
+  border-radius: 8px;
+  background: rgba(9, 24, 39, 0.94);
+  color: #edf8f6;
+  text-align: center;
+  font-size: 26px;
+  font-weight: 950;
+  transform: translate(-50%, -50%);
+  animation: tradeCardSettle 1500ms ease-out both;
+}
+
+.productToken,
+.coinToken {
+  position: absolute;
+  z-index: 1;
+  display: block;
+}
+
+.productToken {
+  left: 50%;
+  top: 30px;
+  width: 46px;
+  height: 38px;
+  border: 2px solid rgba(186, 230, 253, 0.95);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #dbeafe, #93c5fd);
+  box-shadow: inset 0 -8px 0 rgba(56, 189, 248, 0.22), 0 12px 24px rgba(0, 0, 0, 0.24);
+  transform: translateX(-50%);
+  animation: productToBuyer 1500ms ease-in-out both;
+}
+
+.productToken::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: -9px;
+  height: 11px;
+  border: 2px solid rgba(186, 230, 253, 0.95);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+}
+
+.coinToken {
+  left: 50%;
+  top: 94px;
+  width: 30px;
+  height: 30px;
+  border: 3px solid #fde68a;
+  border-radius: 50%;
+  background: #facc15;
+  box-shadow: inset 0 -5px 0 rgba(245, 158, 11, 0.38), 0 10px 20px rgba(0, 0, 0, 0.24);
+  transform: translateX(-50%);
+  animation: coinsToSeller 1500ms ease-in-out both;
+}
+
+.coinTwo {
+  top: 102px;
+  animation-delay: 110ms;
+}
+
+.coinThree {
+  top: 86px;
+  animation-delay: 220ms;
+}
+
+.resultFactGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.resultFactGrid div {
+  min-height: 86px;
+}
+
+.resultFactGrid strong {
+  font-size: 24px;
+  overflow-wrap: anywhere;
+}
+
+.resultFactGrid .neutralTile {
+  border: 1px solid rgba(164, 194, 196, 0.24);
+}
+
+.resultFooterText {
+  margin-bottom: 0;
+  font-weight: 800;
+}
+
+.noDealState {
+  border: 1px solid rgba(164, 194, 196, 0.22);
+  background: transparent;
+}
+
+.noDealResultCard {
+  display: grid;
+  gap: 8px;
+  padding: 18px;
+  border: 1px solid rgba(250, 204, 21, 0.28);
+  border-radius: 8px;
+  background: rgba(250, 204, 21, 0.08);
+  animation: noDealSettle 800ms ease-out both;
+}
+
+.noDealResultCard span {
+  color: #fef3c7;
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.noDealResultCard p {
+  margin-bottom: 0;
+  color: #d7e9e8;
+  font-weight: 700;
+}
+
+.noDealResultPanel .eyebrow {
+  color: #cbd5e1;
+}
+
+.noDealResultPanel .resultHero h2 {
+  color: #edf8f6;
+}
+
+.resultPanel.reducedMotion * {
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .resultPanel * {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+@keyframes profitPop {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.94);
+  }
+
+  62% {
+    opacity: 1;
+    transform: translateY(0) scale(1.04);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tradeCardSettle {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -42%) scale(0.96);
+  }
+
+  28%,
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes productToBuyer {
+  0%,
+  24% {
+    left: 50%;
+    opacity: 0;
+  }
+
+  34% {
+    opacity: 1;
+  }
+
+  100% {
+    left: 13%;
+    opacity: 1;
+  }
+}
+
+@keyframes coinsToSeller {
+  0%,
+  34% {
+    left: 50%;
+    opacity: 0;
+  }
+
+  44% {
+    opacity: 1;
+  }
+
+  100% {
+    left: 87%;
+    opacity: 1;
+  }
+}
+
+@keyframes noDealSettle {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .analyticsPanel {
@@ -1453,6 +1756,8 @@ label {
   }
 
   .numbersCard,
+  .resultTiles,
+  .resultFactGrid,
   .teacherStats,
   .analyticsStats,
   .analyticsGrid,
@@ -1471,6 +1776,37 @@ label {
 
   .priceStepper {
     width: 100%;
+  }
+
+  .resultPanel {
+    padding: 20px;
+  }
+
+  .resultProfit {
+    font-size: 36px;
+  }
+
+  .resultTransferScene {
+    min-height: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .transferLane {
+    grid-column: 1 / -1;
+    min-height: 132px;
+    order: 1;
+  }
+
+  .buyerNode {
+    order: 2;
+  }
+
+  .sellerNode {
+    order: 3;
+  }
+
+  .resultFactGrid strong {
+    font-size: 22px;
   }
 
   .confirmActions {
