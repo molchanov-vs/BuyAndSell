@@ -28,6 +28,7 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  min-height: 100svh;
   background:
     radial-gradient(circle at top left, rgba(56, 189, 248, 0.1), transparent 34%),
     linear-gradient(135deg, #07131f 0%, #10243a 48%, #16212f 100%);
@@ -117,6 +118,7 @@ label {
 
 .shell {
   min-height: 100vh;
+  min-height: 100svh;
   padding: 24px;
   display: flex;
   align-items: center;
@@ -134,6 +136,10 @@ label {
 
 .narrow {
   max-width: 520px;
+}
+
+.playerShell .narrow {
+  max-width: 640px;
 }
 
 .stack {
@@ -278,7 +284,7 @@ label {
 }
 
 .dealSurface {
-  width: min(100%, 1160px);
+  width: min(100%, 1200px);
 }
 
 .dealHeader {
@@ -306,7 +312,8 @@ label {
 
 .dealGrid {
   display: grid;
-  grid-template-columns: 0.92fr 1.08fr;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  align-items: stretch;
   gap: 16px;
 }
 
@@ -387,7 +394,6 @@ label {
 }
 
 .pricePanel {
-  grid-column: 1 / -1;
   width: 100%;
   display: grid;
   gap: 18px;
@@ -547,7 +553,6 @@ label {
 }
 
 .offerPanel {
-  grid-column: 1 / -1;
   width: 100%;
   display: grid;
   align-content: center;
@@ -1442,6 +1447,11 @@ label {
     grid-template-columns: 1fr;
   }
 
+  .pricePanel,
+  .offerPanel {
+    grid-column: 1 / -1;
+  }
+
   .numbersCard,
   .teacherStats,
   .analyticsStats,
@@ -1474,5 +1484,43 @@ label {
   .dashboardJoin h1,
   .dashboardSummary h1 {
     font-size: 42px;
+  }
+}
+
+@media (min-width: 901px) and (max-height: 860px) {
+  .dealShell {
+    padding: 18px 24px;
+  }
+
+  .dealHeader {
+    margin-bottom: 12px;
+  }
+
+  .roleCard,
+  .numbersCard {
+    min-height: 154px;
+    padding: 18px;
+  }
+
+  .numbersCard div,
+  .resultTiles div {
+    padding: 14px;
+  }
+
+  .pricePanel,
+  .offerPanel {
+    padding: 20px;
+  }
+
+  .pricePanel {
+    gap: 14px;
+  }
+
+  .priceRange {
+    min-height: 52px;
+  }
+
+  .dealShell .big {
+    min-height: 54px;
   }
 }

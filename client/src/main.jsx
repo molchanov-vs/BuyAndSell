@@ -502,7 +502,7 @@ function PlayerApp({ state, error, setError }) {
 
   if (!joined || !state?.me) {
     return (
-      <Shell>
+      <Shell className="playerShell">
         <section className="panel narrow joinPanel">
           <p className="eyebrow gameTitle">Buy & Sell</p>
           <h1>Вход в игру</h1>
@@ -545,7 +545,7 @@ function PlayerApp({ state, error, setError }) {
 
 function WaitingRoom({ state }) {
   return (
-    <Shell>
+    <Shell className="playerShell">
       <section className="panel narrow centeredPanel">
         <p className="eyebrow gameTitle">Buy & Sell</p>
         <h1>Ждем старт</h1>
@@ -576,7 +576,7 @@ function DealScreen({ state, error }) {
 
   if (me.role === 'observer' || !pair) {
     return (
-      <Shell>
+      <Shell className="playerShell">
         <section className="panel narrow centeredPanel">
           <p className="eyebrow gameTitle">Buy & Sell</p>
           <h1>Пока нет пары</h1>
@@ -612,7 +612,7 @@ function DealScreen({ state, error }) {
   }
 
   return (
-    <Shell>
+    <Shell className="playerShell dealShell">
       <section className="dealSurface">
         <header className="dealHeader">
           <div>
@@ -867,7 +867,7 @@ function PlayerResult({ state }) {
   const pair = state.pair || state.round?.result?.pairs?.find((item) => item.id === state.me?.pairId);
 
   return (
-    <Shell>
+    <Shell className="playerShell">
       <section className="panel resultPanel">
         <p className="eyebrow gameTitle">Buy & Sell</p>
         <h1>{state.phase === 'game_over' ? 'Сценарий завершен' : 'Итоги пары'}</h1>
@@ -1946,8 +1946,8 @@ function LoadingScreen() {
   );
 }
 
-function Shell({ children }) {
-  return <main className="shell">{children}</main>;
+function Shell({ children, className = '' }) {
+  return <main className={['shell', className].filter(Boolean).join(' ')}>{children}</main>;
 }
 
 createRoot(document.getElementById('root')).render(<App />);
