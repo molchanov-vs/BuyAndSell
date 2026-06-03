@@ -160,14 +160,14 @@ function privateProfitPreview(pair, role, price) {
     return {
       label: 'Твоя выгода при сделке',
       value: pair.buyerMax - price,
-      note: `Твой максимум: ${pair.buyerMax}`
+      note: `Максимум ${pair.buyerMax} - цена ${price}`
     };
   }
   if (role === 'seller' && Number.isFinite(pair.sellerMin)) {
     return {
       label: 'Твоя выгода при сделке',
       value: price - pair.sellerMin,
-      note: `Твой минимум: ${pair.sellerMin}`
+      note: `Цена ${price} - минимум ${pair.sellerMin}`
     };
   }
   return null;
@@ -689,7 +689,7 @@ function DealScreen({ state, error }) {
 
   return (
     <Shell className="playerShell dealShell">
-      <section className="dealSurface">
+      <section className={`dealSurface${isPaused ? ' isPaused' : ''}`}>
         <header className="dealHeader">
           <div>
             <p className="eyebrow gameTitle">Buy & Sell</p>
@@ -697,6 +697,16 @@ function DealScreen({ state, error }) {
           </div>
           <div className="timerBadge">{formatTimeLeft(state, now)}</div>
         </header>
+
+        {isPaused && (
+          <div className="pauseOverlay" role="status" aria-live="polite">
+            <div>
+              <span>Пауза</span>
+              <strong>Игра остановлена ведущим</strong>
+              <p>Продолжим после команды ведущего.</p>
+            </div>
+          </div>
+        )}
 
         <div className="dealGrid">
           <section className={`roleCard ${me.role}`}>
@@ -740,13 +750,13 @@ function DealScreen({ state, error }) {
               <span>{max}</span>
             </div>
 
-            {isOpenData ? <BenefitBar deal={preview} /> : <PrivateProfitPreview preview={privatePreview} />}
-
             <div className="dealActions">
               <button className={canSubmitOffer ? 'primary big' : 'ghost big'} disabled={!canSubmitOffer} onClick={submitOffer}>
                 {isFirstMover ? (currentOffer ? 'Цена отправлена' : 'Отправить цену') : `Ждем ${firstMoverLabel}`}
               </button>
             </div>
+
+            {isOpenData ? <BenefitBar deal={preview} /> : <PrivateProfitPreview preview={privatePreview} />}
           </section>
 
           <section className="panel offerPanel">
@@ -759,6 +769,7 @@ function DealScreen({ state, error }) {
                 offer={currentOffer}
                 pair={pair}
                 role={me.role}
+                disabled={isPaused}
                 onAccept={() => socket.emit('accept_offer')}
                 onReject={() => socket.emit('reject_offer')}
               />
@@ -1050,7 +1061,7 @@ function BadgeAwardPlaceholders({ badges = [], visible }) {
   );
 }
 
-function IncomingOffer({ offer, pair, role, onAccept, onReject }) {
+function IncomingOffer({ offer, pair, role, disabled = false, onAccept, onReject }) {
   const deal = dealMath(pair, offer.price);
   const privatePreview = pair.openData === false ? privateProfitPreview(pair, role, offer.price) : null;
   const acceptance = offerAcceptanceForRole(pair, role, offer.price);
@@ -1062,8 +1073,8 @@ function IncomingOffer({ offer, pair, role, onAccept, onReject }) {
       {pair.openData === false ? <PrivateProfitPreview preview={privatePreview} /> : <BenefitBar deal={deal} />}
       {!acceptance.canAccept && <p className="error">{acceptance.message}</p>}
       <div className="twoButtons">
-        <button className="success" disabled={!acceptance.canAccept} onClick={onAccept}>Принять</button>
-        <button className="danger" onClick={onReject}>Отклонить</button>
+        <button className="success" disabled={disabled || !acceptance.canAccept} onClick={onAccept}>Принять</button>
+        <button className="danger" disabled={disabled} onClick={onReject}>Отклонить</button>
       </div>
     </div>
   );
@@ -1293,6 +1304,7 @@ function TeacherApp({ state, error, setError }) {
   const canStart = state.phase === 'lobby' && state.playerCount >= 2;
   const canFinish = state.phase === 'decision';
   const canNext = state.phase === 'result';
+  const canSelectScenario = state.phase === 'lobby' || state.phase === 'game_over';
   const bots = state.bots || null;
 
   return (
@@ -1345,7 +1357,7 @@ function TeacherApp({ state, error, setError }) {
             <p className="eyebrow">Управление</p>
             <div className="actionGrid">
               <button className="primary" disabled={!canStart} onClick={() => socket.emit('teacher_start')}>Старт</button>
-              <button className={state.isPaused ? 'warning active' : 'warning'} disabled={!canFinish} onClick={() => socket.emit('teacher_toggle_pause')}>
+              <button className={state.isPaused ? 'warning active' : 'warning'} disabled={!canFinish} onClick={() => socket.emit('teacher_set_pause', { paused: !state.isPaused })}>
                 {state.isPaused ? 'Продолжить' : 'Пауза'}
               </button>
               <button className="ghost" disabled={!canFinish} onClick={() => socket.emit('teacher_finish_round')}>Завершить раунд</button>
@@ -1362,7 +1374,7 @@ function TeacherApp({ state, error, setError }) {
             <label>
               Режим игры
               <select
-                disabled={state.phase !== 'lobby'}
+                disabled={!canSelectScenario}
                 value={state.activeScenarioId}
                 onChange={(event) => socket.emit('teacher_scenario', { scenarioId: event.target.value })}
               >

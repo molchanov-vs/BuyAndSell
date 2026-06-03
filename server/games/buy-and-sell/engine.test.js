@@ -145,6 +145,28 @@ test('training flow allows only buyer first offer and seller response', () => {
   assert.equal(accepted.deal.sellerBenefit, 1);
 });
 
+test('setPause is idempotent and preserves resumed decision flow', () => {
+  let currentTime = 1_000_000;
+  const game = createBuyAndSellGame({ now: () => currentTime });
+  const buyer = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
+  game.start();
+
+  currentTime += 10_000;
+  assert.deepEqual(game.setPause(true), { ok: true, isPaused: true });
+  assert.deepEqual(game.setPause(true), { ok: true, isPaused: true, unchanged: true });
+
+  currentTime += 20_000;
+  assert.deepEqual(game.setPause(false), { ok: true, isPaused: false });
+  assert.deepEqual(game.setPause(false), { ok: true, isPaused: false, unchanged: true });
+
+  const buyerState = game.publicStateForPlayer(buyer.id);
+  assert.equal(buyerState.isPaused, false);
+  assert.equal(buyerState.timerEndsAt - currentTime, 110_000);
+  assert.equal(game.submitOffer(buyer.id, 7).ok, true);
+  assert.equal(game.acceptOffer(seller.id).ok, true);
+});
+
 test('seller rejection settles the pair without a deal', () => {
   const game = createBuyAndSellGame();
   const buyer = game.addOrReconnectPlayer({ name: 'Аня' }).player;
@@ -182,6 +204,30 @@ test('round two swaps roles and buyer remains the first mover role', () => {
   assert.equal(secondState.pair.turnPlayerId, secondPlayer.id);
 });
 
+test('scenario can be changed after final without resetting connected players', () => {
+  const game = createBuyAndSellGame();
+  const buyer = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
+  game.start();
+
+  assert.equal(game.submitOffer(buyer.id, 7).ok, true);
+  assert.equal(game.acceptOffer(seller.id).ok, true);
+  assert.equal(game.nextRound().gameOver, true);
+
+  const selected = game.selectScenario('scenario-2');
+  assert.equal(selected.ok, true);
+  const teacherState = game.publicStateForTeacher();
+  const buyerState = game.publicStateForPlayer(buyer.id);
+
+  assert.equal(teacherState.phase, 'lobby');
+  assert.equal(teacherState.activeScenarioId, 'scenario-2');
+  assert.equal(teacherState.playerCount, 2);
+  assert.equal(teacherState.history.length, 0);
+  assert.equal(buyerState.me.playerId, buyer.id);
+  assert.equal(buyerState.me.role, null);
+  assert.equal(game.start().ok, true);
+});
+
 test('odd player becomes observer for the training round', () => {
   const game = createBuyAndSellGame();
   game.addOrReconnectPlayer({ name: 'Аня' });
@@ -198,7 +244,7 @@ test('odd player becomes observer for the training round', () => {
 test('scenario 2 hides partner values from players and allows risky first offers', () => {
   const game = createBuyAndSellGame({ random: () => 0.5 });
   assert.equal(game.selectScenario('scenario-2').ok, true);
-  game.updateSettings({ buyerMax: 10, sellerMin: 5 });
+  game.updateSettings({ buyerMax: 100, sellerMin: 60 });
   const buyer = game.addOrReconnectPlayer({ name: 'Аня' }).player;
   const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
 
@@ -253,6 +299,23 @@ test('scenario 2 uses teacher configured price bounds for private values and off
   assert.match(game.submitOffer(buyer.id, 12).error, /Минимум/);
 });
 
+test('scenario 2 always creates economically possible pairs', () => {
+  for (const randomValue of [0, 0.1, 0.35, 0.5, 0.75, 0.99]) {
+    const game = createBuyAndSellGame({ random: () => randomValue });
+    assert.equal(game.selectScenario('scenario-2').ok, true);
+    game.updateSettings({ buyerMax: 100, sellerMin: 60 });
+    game.addOrReconnectPlayer({ name: 'Аня' });
+    game.addOrReconnectPlayer({ name: 'Борис' });
+
+    assert.equal(game.start().ok, true);
+
+    const pair = game.publicStateForTeacher().pairs[0];
+    assert.ok(pair.buyerMax > pair.sellerMin, `expected possible pair for random=${randomValue}`);
+    assert.ok(pair.totalSurplus > 0, `expected positive surplus for random=${randomValue}`);
+    assert.ok(pair.totalSurplus >= 15, `expected classroom-friendly surplus for random=${randomValue}`);
+  }
+});
+
 test('scenario 2 changes first mover from buyer to seller in round two', () => {
   const game = createBuyAndSellGame({ random: () => 0.5 });
   game.selectScenario('scenario-2');
@@ -273,7 +336,7 @@ test('scenario 2 changes first mover from buyer to seller in round two', () => {
 });
 
 test('scenario 2 awards good first offer badge to accepted proposer', () => {
-  const randomValues = [0.99, 0];
+  const randomValues = [0, 0.99];
   const game = createBuyAndSellGame({ random: () => randomValues.shift() ?? 0.5 });
   assert.equal(game.selectScenario('scenario-2').ok, true);
   game.updateSettings({ buyerMax: 10, sellerMin: 5 });

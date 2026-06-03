@@ -5,6 +5,7 @@
   "scenarioType": "closed-data-one-offer",
   "scriptSource": "/Users/molchanov/Documents/MindLab/scripts/05-scenario-2-closed-data-one-offer.md",
   "settingsSource": "data/level-2-settings.json",
+  "minPrivateSurplus": 15,
   "learningGoal": "Понять риск первого предложения, когда приватное значение партнера неизвестно.",
   "economy": {
     "scoreRule": "Прибыль считается по заключенным сделкам.",

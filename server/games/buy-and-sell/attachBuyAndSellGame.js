@@ -267,6 +267,14 @@ export function attachBuyAndSellGame(io) {
       emitState();
     });
 
+    socket.on('teacher_set_pause', (payload = {}) => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = game.setPause(payload.paused);
+      if (result.error) socket.emit('join_error', { message: result.error });
+      log('teacher_set_pause', { requestedPaused: Boolean(payload.paused), result });
+      emitState();
+    });
+
     socket.on('teacher_next_round', () => {
       if (!teacherSockets.has(socket.id)) return;
       const result = game.nextRound();

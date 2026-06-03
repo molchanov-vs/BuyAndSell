@@ -373,9 +373,12 @@ function createPairValues(settings, scenario, random) {
 
   const low = Math.max(0, settings.sellerMin);
   const high = Math.max(low + 1, settings.buyerMax);
+  const availableSurplus = high - low;
+  const minSurplus = clampNumber(scenario.minPrivateSurplus ?? 1, 1, availableSurplus);
+  const sellerMin = randomInteger(low, high - minSurplus, random);
   return {
-    buyerMax: randomInteger(low + 1, high, random),
-    sellerMin: randomInteger(low, high - 1, random)
+    buyerMax: randomInteger(sellerMin + minSurplus, high, random),
+    sellerMin
   };
 }
 
@@ -789,14 +792,14 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
   }
 
   function updateSettings(patch = {}) {
-    if (state.phase !== PHASES.LOBBY && state.phase !== PHASES.RESULT) return state.settings;
+    if (![PHASES.LOBBY, PHASES.RESULT, PHASES.GAME_OVER].includes(state.phase)) return state.settings;
     state.settings = normalizeSettings({ ...state.settings, ...patch }, state.settingsConfig);
     return state.settings;
   }
 
   function selectScenario(scenarioKey) {
-    if (state.phase !== PHASES.LOBBY) {
-      return { error: 'Сценарий можно менять только до старта.' };
+    if (![PHASES.LOBBY, PHASES.GAME_OVER].includes(state.phase)) {
+      return { error: 'Сценарий можно менять до старта или после финала.' };
     }
     if (!SCENARIOS[scenarioKey]) {
       return { error: 'Неизвестный сценарий.' };
@@ -808,11 +811,16 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     state.gameId = scenario.gameId;
     state.title = scenario.title;
     state.shortTitle = scenario.shortTitle;
+    state.phase = PHASES.LOBBY;
+    state.dashboardView = DASHBOARD_VIEWS.JOIN;
     state.settingsConfig = settingsConfig;
     state.settings = normalizeSettings({}, settingsConfig);
     state.history = [];
     state.roundNumber = 0;
     state.round = null;
+    state.isPaused = false;
+    state.timerEndsAt = null;
+    state.pausedRemainingMs = null;
     for (const player of Object.values(state.players)) {
       resetRoundPlayer(player);
       resetPlayerSessionProgress(player);
@@ -1000,12 +1008,17 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     return { ok: true, pairId: pair.id, noDeal: true };
   }
 
-  function togglePause() {
+  function setPause(paused) {
     if (state.phase !== PHASES.DECISION || !state.round) {
       return { error: 'Сейчас нельзя поставить паузу.' };
     }
 
-    if (state.isPaused) {
+    const nextPaused = Boolean(paused);
+    if (state.isPaused === nextPaused) {
+      return { ok: true, isPaused: state.isPaused, unchanged: true };
+    }
+
+    if (!nextPaused) {
       const remainingMs = Math.max(0, state.pausedRemainingMs ?? state.settings.dealSeconds * 1000);
       state.timerEndsAt = now() + remainingMs;
       state.pausedRemainingMs = null;
@@ -1017,6 +1030,10 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     state.timerEndsAt = null;
     state.isPaused = true;
     return { ok: true, isPaused: true };
+  }
+
+  function togglePause() {
+    return setPause(!state.isPaused);
   }
 
   function finishRound(reason = 'teacher') {
@@ -1275,6 +1292,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     removePlayers,
     reset,
     selectScenario,
+    setPause,
     start,
     submitOffer,
     togglePause,
