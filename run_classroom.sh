@@ -39,6 +39,7 @@ Environment:
   MINDLAB_INTERFACE=auto
   MINDLAB_INTERNET_INTERFACE=en0
   MINDLAB_NETWORK_HELPER=/usr/local/libexec/mindlab-network-runner
+  MINDLAB_AUTO_SYNC_HELPER=1
   KEEP_NETWORK_ON_EXIT=1
 EOF
 }
@@ -74,6 +75,24 @@ network_is_running() {
 network_helper_is_available() {
   [ -x "$NETWORK_HELPER" ] || return 1
   sudo -n "$NETWORK_HELPER" status >/dev/null 2>&1
+}
+
+sync_network_helper() {
+  [ "${MINDLAB_AUTO_SYNC_HELPER:-1}" = "1" ] || return 0
+  [ "$WITH_NETWORK" = "1" ] || return 0
+
+  if [ -x "$NETWORK_HELPER" ] && sudo -n "$NETWORK_HELPER" sync >/dev/null 2>&1; then
+    echo "Passwordless helper обновлен из текущего проекта."
+    return 0
+  fi
+
+  if [ -x "$NETWORK_DIR/install_passwordless_sudo.command" ]; then
+    echo "Устанавливаю или обновляю passwordless helper для сети MindLab..."
+    MINDLAB_INSTALL_QUIET=1 "$NETWORK_DIR/install_passwordless_sudo.command"
+    return 0
+  fi
+
+  echo "Installer passwordless helper не найден; сеть будет запускаться обычным sudo." >&2
 }
 
 start_network() {
@@ -181,6 +200,8 @@ echo "Проверяю порт $PORT..."
 node server/platform/freePort.js "$PORT"
 
 if [ "$WITH_NETWORK" = "1" ]; then
+  sync_network_helper
+
   NETWORK_WAS_RUNNING=0
   if network_is_running; then
     NETWORK_WAS_RUNNING=1

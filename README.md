@@ -45,6 +45,8 @@ tools/mindlab_network/install_passwordless_sudo.command
 
 macOS попросит пароль только при установке. После этого `npm run classroom` и `./run_classroom.sh` смогут запускать и останавливать игровую сеть без пароля. Чтобы удалить это правило:
 
+Во время разработки `./run_classroom.sh` автоматически обновляет установленный helper из текущих файлов проекта перед запуском сети.
+
 ```bash
 tools/mindlab_network/uninstall_passwordless_sudo.command
 ```

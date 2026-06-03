@@ -78,6 +78,54 @@ function useReducedMotion() {
   return reducedMotion;
 }
 
+function requestAppFullscreen() {
+  const target = document.documentElement;
+  if (target.requestFullscreen) return target.requestFullscreen();
+  if (target.webkitRequestFullscreen) return target.webkitRequestFullscreen();
+  return Promise.resolve();
+}
+
+function useAutoFullscreen(enabled) {
+  useEffect(() => {
+    if (!enabled || typeof document === 'undefined') return undefined;
+
+    const canRequest = Boolean(
+      document.fullscreenEnabled
+      || document.documentElement?.requestFullscreen
+      || document.documentElement?.webkitRequestFullscreen
+    );
+    if (!canRequest) return undefined;
+
+    let isDisposed = false;
+
+    const isFullscreen = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    const tryFullscreen = async () => {
+      if (isDisposed || isFullscreen()) return;
+      try {
+        await requestAppFullscreen();
+      } catch {
+        // Android Chrome usually requires a user gesture; the next touch/click retries.
+      }
+    };
+
+    const handleGesture = () => {
+      tryFullscreen();
+    };
+
+    tryFullscreen();
+    document.addEventListener('pointerdown', handleGesture, { capture: true });
+    document.addEventListener('touchend', handleGesture, { capture: true });
+    document.addEventListener('keydown', handleGesture, { capture: true });
+
+    return () => {
+      isDisposed = true;
+      document.removeEventListener('pointerdown', handleGesture, { capture: true });
+      document.removeEventListener('touchend', handleGesture, { capture: true });
+      document.removeEventListener('keydown', handleGesture, { capture: true });
+    };
+  }, [enabled]);
+}
+
 function formatTimeLeft(state, now) {
   if (!state?.timerEndsAt) return state?.isPaused ? 'Пауза' : '';
   const seconds = Math.max(0, Math.ceil((state.timerEndsAt - now) / 1000));
@@ -487,6 +535,7 @@ function PlayerApp({ state, error, setError }) {
   const [name, setName] = useState('');
   const [joined, setJoined] = useState(Boolean(localStorage.getItem(PLAYER_STORAGE_KEY)));
   const [nicknames, setNicknames] = useState([]);
+  useAutoFullscreen(true);
 
   useEffect(() => {
     fetch('/api/player-nicknames')

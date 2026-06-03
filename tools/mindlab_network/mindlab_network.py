@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 
 DHCP_SERVER_PORT = 67
@@ -292,8 +292,19 @@ class PortalHandler(BaseHTTPRequestHandler):
             return
 
         game_ready = game_available(self.game_url)
-        status_text = "Wi-Fi подключен. Нажмите кнопку, чтобы войти в игру." if game_ready else "Wi-Fi подключен. Игра еще запускается."
+        status_text = (
+            "Wi-Fi подключен. Нажмите кнопку, чтобы войти в игру."
+            if game_ready
+            else "Wi-Fi подключен. Игра еще запускается."
+        )
         button_text = "Подключиться к игре" if game_ready else "Проверить игру"
+        hint_text = (
+            "Игра откроется в браузере Chrome."
+            if game_ready
+            else "Страница обновится автоматически."
+        )
+        android_url = android_chrome_intent_url(self.game_url)
+        refresh_meta = "" if game_ready else '<meta http-equiv="refresh" content="3">'
 
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -353,15 +364,27 @@ class PortalHandler(BaseHTTPRequestHandler):
       background: #e7edf7;
       color: #172033;
     }}
+    .hint {{
+      margin: 14px 0 0;
+      font-size: 14px;
+      color: #687083;
+    }}
   </style>
-  <meta http-equiv="refresh" content="3">
+  {refresh_meta}
 </head>
 <body>
   <main>
     <h1>MindLab</h1>
     <p>{status_text}</p>
-    <a id="game-link" href="{self.game_url}">{button_text}</a>
+    <a id="game-link" href="{self.game_url}" data-android-url="{android_url}">{button_text}</a>
+    <p class="hint">{hint_text}</p>
   </main>
+  <script>
+    const link = document.getElementById("game-link");
+    if (/Android/i.test(navigator.userAgent)) {{
+      link.href = link.dataset.androidUrl;
+    }}
+  </script>
 </body>
 </html>"""
         self.wfile.write(html.encode("utf-8"))
@@ -386,6 +409,26 @@ class HTTPPortal(threading.Thread):
         self.server = ThreadingHTTPServer((self.bind_ip, HTTP_PORT), PortalHandler)
         print(f"Портал: http://mindlab.lan -> {self.game_url}")
         self.server.serve_forever()
+
+
+def android_chrome_intent_url(game_url):
+    parsed = urlparse(game_url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return game_url
+
+    target = parsed.netloc + (parsed.path or "/")
+    if parsed.query:
+        target += f"?{parsed.query}"
+
+    fallback = quote(game_url, safe="")
+    return (
+        f"intent://{target}"
+        f"#Intent;scheme={parsed.scheme};"
+        f"package=com.android.chrome;"
+        f"action=android.intent.action.VIEW;"
+        f"category=android.intent.category.BROWSABLE;"
+        f"S.browser_fallback_url={fallback};end"
+    )
 
 
 def game_available(game_url):

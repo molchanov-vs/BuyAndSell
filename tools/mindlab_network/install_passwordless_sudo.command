@@ -6,15 +6,19 @@ TARGET_USER="${SUDO_USER:-$USER}"
 INSTALL_DIR="/usr/local/libexec/mindlab-network"
 RUNNER_PATH="/usr/local/libexec/mindlab-network-runner"
 SUDOERS_FILE="/etc/sudoers.d/mindlab-network"
+QUIET="${MINDLAB_INSTALL_QUIET:-0}"
+SOURCE_SCRIPT="$DIR/mindlab_network.py"
 
 if [[ "$(id -u)" != "0" ]]; then
-  clear
-  echo "MindLab: установка запуска сети без пароля"
-  echo ""
-  echo "Пароль администратора понадобится один раз, чтобы установить root-owned helper."
-  echo "После этого ./run_classroom.sh сможет запускать и останавливать игровую сеть без пароля."
-  echo ""
-  exec sudo "$0"
+  if [[ "$QUIET" != "1" ]]; then
+    clear
+    echo "MindLab: установка запуска сети без пароля"
+    echo ""
+    echo "Пароль администратора понадобится один раз, чтобы установить root-owned helper."
+    echo "После этого ./run_classroom.sh сможет запускать и останавливать игровую сеть без пароля."
+    echo ""
+  fi
+  exec sudo env MINDLAB_INSTALL_QUIET="$QUIET" "$0"
 fi
 
 if [[ -z "$TARGET_USER" || "$TARGET_USER" == "root" ]]; then
@@ -23,13 +27,14 @@ if [[ -z "$TARGET_USER" || "$TARGET_USER" == "root" ]]; then
 fi
 
 mkdir -p "$INSTALL_DIR"
-install -m 755 "$DIR/mindlab_network.py" "$INSTALL_DIR/mindlab_network.py"
+install -m 755 "$SOURCE_SCRIPT" "$INSTALL_DIR/mindlab_network.py"
 
 cat > "$RUNNER_PATH" <<'RUNNER'
 #!/bin/zsh
 set -euo pipefail
 
 PY_SCRIPT="/usr/local/libexec/mindlab-network/mindlab_network.py"
+SOURCE_SCRIPT="__SOURCE_SCRIPT__"
 PID_FILE="/tmp/mindlab_network.pid"
 LOG_FILE="/tmp/mindlab_network.log"
 
@@ -92,6 +97,18 @@ case "$cmd" in
     kill "$pid"
     rm -f "$PID_FILE"
     echo "MindLab остановлен."
+    exit 0
+    ;;
+
+  sync)
+    if [[ ! -f "$SOURCE_SCRIPT" ]]; then
+      echo "Источник helper не найден: $SOURCE_SCRIPT" >&2
+      exit 1
+    fi
+
+    install -m 755 "$SOURCE_SCRIPT" "$PY_SCRIPT"
+    chown root:wheel "$PY_SCRIPT"
+    echo "MindLab helper обновлен из $SOURCE_SCRIPT"
     exit 0
     ;;
 
@@ -176,11 +193,23 @@ case "$cmd" in
 esac
 RUNNER
 
+/usr/bin/python3 - "$RUNNER_PATH" "$SOURCE_SCRIPT" <<'PY'
+from pathlib import Path
+import sys
+
+runner_path = Path(sys.argv[1])
+source_script = sys.argv[2]
+runner_path.write_text(
+    runner_path.read_text().replace("__SOURCE_SCRIPT__", source_script),
+    encoding="utf-8",
+)
+PY
+
 chmod 755 "$RUNNER_PATH"
 chown root:wheel "$RUNNER_PATH" "$INSTALL_DIR/mindlab_network.py"
 
 cat > "$SUDOERS_FILE" <<EOF
-$TARGET_USER ALL=(root) NOPASSWD: $RUNNER_PATH start *, $RUNNER_PATH stop, $RUNNER_PATH status
+$TARGET_USER ALL=(root) NOPASSWD: $RUNNER_PATH start *, $RUNNER_PATH stop, $RUNNER_PATH status, $RUNNER_PATH sync
 EOF
 chmod 440 "$SUDOERS_FILE"
 
@@ -192,5 +221,7 @@ echo "Готово."
 echo "Пользователь $TARGET_USER теперь может запускать сеть MindLab без пароля:"
 echo "  ./run_classroom.sh --no-build"
 echo ""
-echo "Нажмите Enter, чтобы закрыть окно."
-read -r _
+if [[ "$QUIET" != "1" ]]; then
+  echo "Нажмите Enter, чтобы закрыть окно."
+  read -r _
+fi
