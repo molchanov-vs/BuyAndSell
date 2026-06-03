@@ -985,6 +985,23 @@ function NoDealResultFeedback({ feedback, settled }) {
   );
 }
 
+function BadgeAwardPlaceholders({ badges = [], visible }) {
+  const visibleBadges = badges.filter((badge) => badge.shownToPlayer !== false).slice(0, 2);
+  if (!visible || visibleBadges.length === 0) return null;
+
+  return (
+    <div className="badgeAwardList" aria-live="polite">
+      {visibleBadges.map((badge) => (
+        <div className={badge.isNew ? 'badgeAwardCard' : 'badgeAwardCard repeatBadge'} key={`${badge.id}-${badge.roundNumber}-${badge.count}`}>
+          <span>{badge.isNew ? 'Новый бейдж' : 'Бейдж снова'}</span>
+          <strong>{badge.title}</strong>
+          <p>{badge.description}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function IncomingOffer({ offer, pair, role, onAccept, onReject }) {
   const deal = dealMath(pair, offer.price);
   const privatePreview = pair.openData === false ? privateProfitPreview(pair, role, offer.price) : null;
@@ -1040,6 +1057,7 @@ function PlayerResult({ state }) {
   const reducedMotion = useReducedMotion();
   const [settled, setSettled] = useState(reducedMotion);
   const feedback = resultFeedbackForPlayer(pair, state.me);
+  const badges = state.me?.lastBadges || state.me?.lastResult?.badges || [];
 
   useEffect(() => {
     setSettled(reducedMotion);
@@ -1067,6 +1085,7 @@ function PlayerResult({ state }) {
         ) : (
           <NoDealResultFeedback feedback={feedback} settled={settled} />
         )}
+        <BadgeAwardPlaceholders badges={badges} visible={settled} />
       </section>
     </Shell>
   );

@@ -792,6 +792,49 @@ label {
   color: #edf8f6;
 }
 
+.badgeAwardList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.badgeAwardCard {
+  display: grid;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid rgba(77, 216, 232, 0.34);
+  border-radius: 8px;
+  background:
+    linear-gradient(135deg, rgba(77, 216, 232, 0.14), rgba(34, 197, 94, 0.1)),
+    rgba(9, 24, 39, 0.9);
+  animation: badgeAwardIn 850ms ease-out both;
+}
+
+.badgeAwardCard.repeatBadge {
+  border-color: rgba(164, 194, 196, 0.24);
+  background: rgba(164, 194, 196, 0.1);
+}
+
+.badgeAwardCard span {
+  color: #a4c2c4;
+  font-size: 13px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.badgeAwardCard strong {
+  color: #edf8f6;
+  font-size: 22px;
+  line-height: 1.1;
+}
+
+.badgeAwardCard p {
+  margin-bottom: 0;
+  color: #d7e9e8;
+  font-weight: 700;
+}
+
 .resultPanel.reducedMotion * {
   animation-duration: 1ms !important;
   animation-iteration-count: 1 !important;
@@ -874,6 +917,18 @@ label {
   0% {
     opacity: 0;
     transform: translateY(8px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes badgeAwardIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
   }
 
   100% {
@@ -1807,6 +1862,10 @@ label {
 
   .resultFactGrid strong {
     font-size: 22px;
+  }
+
+  .badgeAwardList {
+    grid-template-columns: 1fr;
   }
 
   .confirmActions {

@@ -103,6 +103,14 @@ test('valid offer can be accepted and computes both sides benefit', () => {
   assert.equal(teacherState.phase, 'result');
   assert.equal(teacherState.round.result.completedPairs, 1);
   assert.equal(teacherState.round.result.averagePrice, 7);
+
+  const buyerState = game.publicStateForPlayer(buyer.id);
+  const sellerState = game.publicStateForPlayer(seller.id);
+  assert.deepEqual(buyerState.me.lastBadges.map((badge) => badge.id), ['first_deal', 'balanced_split']);
+  assert.deepEqual(sellerState.me.lastBadges.map((badge) => badge.id), ['first_deal', 'balanced_split']);
+  assert.equal(buyerState.me.badgeHistory.some((badge) => badge.id === 'valid_offer'), true);
+  assert.equal(buyerState.me.lastResult.badges.length, 2);
+  assert.equal(teacherState.players[0].badges, undefined);
 });
 
 test('offers outside the shared range are rejected with clear reasons', () => {
@@ -262,6 +270,27 @@ test('scenario 2 changes first mover from buyer to seller in round two', () => {
   teacherState = game.publicStateForTeacher();
   assert.equal(teacherState.pairs[0].firstMoverRole, 'seller');
   assert.equal(new Set([firstPlayer.id, secondPlayer.id]).has(teacherState.pairs[0].firstMoverId), true);
+});
+
+test('scenario 2 awards good first offer badge to accepted proposer', () => {
+  const randomValues = [0.99, 0];
+  const game = createBuyAndSellGame({ random: () => randomValues.shift() ?? 0.5 });
+  assert.equal(game.selectScenario('scenario-2').ok, true);
+  game.updateSettings({ buyerMax: 10, sellerMin: 5 });
+  const buyer = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
+  assert.equal(game.start().ok, true);
+
+  const teacherState = game.publicStateForTeacher();
+  assert.equal(teacherState.pairs[0].buyerMax, 10);
+  assert.equal(teacherState.pairs[0].sellerMin, 5);
+  assert.equal(game.submitOffer(buyer.id, 7).ok, true);
+  assert.equal(game.acceptOffer(seller.id).ok, true);
+
+  const buyerState = game.publicStateForPlayer(buyer.id);
+  assert.deepEqual(buyerState.me.lastBadges.map((badge) => badge.id), ['first_deal', 'good_first_offer']);
+  assert.equal(buyerState.me.badgeHistory.some((badge) => badge.id === 'balanced_split'), true);
+  assert.equal(buyerState.me.badgeHistory.some((badge) => badge.id === 'valid_offer'), true);
 });
 
 test('bot controller seeds 10 buy/sell pairs for simulation', () => {

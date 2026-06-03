@@ -3,6 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import {
+  awardRoundBadges,
+  publicBadgeCollection,
+  publicBadgeHistory,
+  publicLastBadges
+} from './badges.js';
 
 const require = createRequire(import.meta.url);
 const scenarioConfigs = {
@@ -302,7 +308,11 @@ function makePlayer(name, playerId, { isBot = false } = {}) {
     role: null,
     pairId: null,
     lastResult: null,
-    history: []
+    history: [],
+    badges: [],
+    badgeHistory: [],
+    badgeCounts: {},
+    lastBadges: []
   };
 }
 
@@ -310,6 +320,16 @@ function resetRoundPlayer(player) {
   player.role = null;
   player.pairId = null;
   player.lastResult = null;
+  player.lastBadges = [];
+}
+
+function resetPlayerSessionProgress(player) {
+  player.history = [];
+  player.lastResult = null;
+  player.badges = [];
+  player.badgeHistory = [];
+  player.badgeCounts = {};
+  player.lastBadges = [];
 }
 
 function getPartnerId(pair, playerId) {
@@ -700,6 +720,74 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     }
   }
 
+  function recordPlayerRoundResult(result) {
+    const player = state.players[result.playerId];
+    if (!player) return;
+    player.lastResult = result;
+    const existingIndex = player.history.findIndex((item) => (
+      item.roundNumber === result.roundNumber && item.pairNumber === result.pairNumber
+    ));
+    if (existingIndex >= 0) {
+      player.history[existingIndex] = { ...player.history[existingIndex], ...result };
+      return;
+    }
+    player.history.push(result);
+  }
+
+  function personalResultForPair(pair, playerId, badgesByPlayer = {}) {
+    const playerRole = pair.buyer?.id === playerId ? 'buyer' : pair.seller?.id === playerId ? 'seller' : null;
+    if (!playerRole) return null;
+    const isBuyer = playerRole === 'buyer';
+    const benefit = pair.deal
+      ? (isBuyer ? pair.deal.buyerBenefit : pair.deal.sellerBenefit)
+      : 0;
+    const partnerBenefit = pair.deal
+      ? (isBuyer ? pair.deal.sellerBenefit : pair.deal.buyerBenefit)
+      : 0;
+
+    return {
+      playerId,
+      role: playerRole,
+      roundNumber: pair.roundNumber,
+      pairNumber: pair.number,
+      pairId: pair.id,
+      price: pair.deal?.price ?? null,
+      benefit,
+      partnerBenefit,
+      dealSuccess: Boolean(pair.deal),
+      noDealReason: pair.noDealReason || null,
+      badges: (badgesByPlayer[playerId] || []).filter((badge) => badge.shownToPlayer).map((badge) => ({
+        id: badge.id,
+        title: badge.title,
+        description: badge.description,
+        isNew: badge.isNew,
+        count: badge.count
+      }))
+    };
+  }
+
+  function recordRoundResultsForPlayers(roundResult, badgeEventsByPlayer = {}) {
+    for (const pair of roundResult.pairs || []) {
+      for (const playerId of [pair.buyer?.id, pair.seller?.id].filter(Boolean)) {
+        const personalResult = personalResultForPair(pair, playerId, badgeEventsByPlayer);
+        if (personalResult) recordPlayerRoundResult(personalResult);
+      }
+    }
+  }
+
+  function getBadgeSummary() {
+    const events = Object.values(state.players).flatMap((player) => player.badgeHistory || []);
+    const byBadge = {};
+    for (const event of events) {
+      byBadge[event.id] ||= { id: event.id, title: event.title, count: 0 };
+      byBadge[event.id].count += 1;
+    }
+    return {
+      totalAwarded: events.length,
+      byBadge: Object.values(byBadge).sort((left, right) => right.count - left.count || left.title.localeCompare(right.title, 'ru'))
+    };
+  }
+
   function updateSettings(patch = {}) {
     if (state.phase !== PHASES.LOBBY && state.phase !== PHASES.RESULT) return state.settings;
     state.settings = normalizeSettings({ ...state.settings, ...patch }, state.settingsConfig);
@@ -727,7 +815,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     state.round = null;
     for (const player of Object.values(state.players)) {
       resetRoundPlayer(player);
-      player.history = [];
+      resetPlayerSessionProgress(player);
     }
     return { ok: true, scenario: publicScenario(scenario), settings: state.settings };
   }
@@ -760,8 +848,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
 
     state.roundNumber = 1;
     for (const player of Object.values(state.players)) {
-      player.history = [];
-      player.lastResult = null;
+      resetPlayerSessionProgress(player);
     }
     state.history = [];
     state.round = createRoundFromPlayers(
@@ -869,34 +956,6 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     const deal = computeDeal(pair, pair.deal.price);
     const buyer = state.players[pair.buyerId];
     const seller = state.players[pair.sellerId];
-    const personalResults = [
-      {
-        playerId: pair.buyerId,
-        role: 'buyer',
-        roundNumber: state.round.number,
-        pairNumber: pair.number,
-        price: deal.price,
-        benefit: deal.buyerBenefit,
-        partnerBenefit: deal.sellerBenefit
-      },
-      {
-        playerId: pair.sellerId,
-        role: 'seller',
-        roundNumber: state.round.number,
-        pairNumber: pair.number,
-        price: deal.price,
-        benefit: deal.sellerBenefit,
-        partnerBenefit: deal.buyerBenefit
-      }
-    ];
-    for (const result of personalResults) {
-      const player = state.players[result.playerId];
-      if (player) {
-        player.lastResult = result;
-        player.history.push(result);
-      }
-    }
-
     const result = {
       ok: true,
       pairId: pair.id,
@@ -976,6 +1035,18 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     }
 
     const result = buildRoundResult(state.round, state.players, state.settings, reason);
+    const badgeAwards = awardRoundBadges({
+      roundResult: result,
+      history: state.history,
+      players: state.players,
+      scenario: activeScenario(),
+      now
+    });
+    result.badgeSummary = {
+      totalAwarded: badgeAwards.totalAwarded,
+      shownToPlayers: badgeAwards.shownToPlayers
+    };
+    recordRoundResultsForPlayers(result, badgeAwards.eventsByPlayer);
     state.round.result = result;
     state.history.push(result);
     state.phase = PHASES.RESULT;
@@ -1081,6 +1152,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       timerEndsAt: state.timerEndsAt,
       pausedRemainingMs: state.pausedRemainingMs,
       progress: getRoundProgress(),
+      badgeSummary: getBadgeSummary(),
       history: state.history
     };
   }
@@ -1171,7 +1243,10 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
                 }
               : null,
             lastResult: player.lastResult,
-            history: player.history
+            history: player.history,
+            badges: publicBadgeCollection(player),
+            badgeHistory: publicBadgeHistory(player),
+            lastBadges: publicLastBadges(player)
           }
         : null,
       pair: publicPairForPlayer(pair, playerId),
