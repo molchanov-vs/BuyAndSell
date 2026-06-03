@@ -6,6 +6,7 @@
   "scripts": {
     "predev": "node server/platform/freePort.js",
     "dev": "node server/index.js",
+    "classroom": "./run_classroom.sh",
     "test": "node --test",
     "build": "npm install --prefix client && npm run build --prefix client"
   },

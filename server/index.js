@@ -20,6 +20,12 @@ loadEnvFile(path.resolve(rootDir, '.env'));
 const port = Number(process.env.PORT || 3000);
 const mdnsHost = process.env.MDNS_HOST || 'mindlab.local';
 const disableMdns = process.env.DISABLE_MDNS === '1';
+const publicBaseUrl = normalizeBaseUrl(process.env.PUBLIC_GAME_URL || process.env.MINDLAB_GAME_URL);
+
+function normalizeBaseUrl(value) {
+  const trimmed = String(value || '').trim().replace(/\/+$/, '');
+  return trimmed || null;
+}
 
 const app = express();
 const server = http.createServer(app);
@@ -36,14 +42,18 @@ app.get('/api/info', (req, res) => {
   const localIp = getLocalIp();
   const mdnsBaseUrl = `http://${mdnsHost}:${port}`;
   const ipBaseUrl = `http://${localIp}:${port}`;
+  const joinBaseUrl = publicBaseUrl || ipBaseUrl;
   res.json({
     name: level.title,
     port,
     host,
     localIp,
-    joinUrl: `${ipBaseUrl}/`,
-    teacherUrl: `${ipBaseUrl}/teacher`,
-    dashboardUrl: `${ipBaseUrl}/dashboard`,
+    joinUrl: `${joinBaseUrl}/`,
+    teacherUrl: `${joinBaseUrl}/teacher`,
+    dashboardUrl: `${joinBaseUrl}/dashboard`,
+    ipJoinUrl: `${ipBaseUrl}/`,
+    ipTeacherUrl: `${ipBaseUrl}/teacher`,
+    ipDashboardUrl: `${ipBaseUrl}/dashboard`,
     mdnsJoinUrl: `${mdnsBaseUrl}/`,
     mdnsTeacherUrl: `${mdnsBaseUrl}/teacher`,
     mdnsDashboardUrl: `${mdnsBaseUrl}/dashboard`,
@@ -82,6 +92,9 @@ attachBuyAndSellGame(io);
 
 server.listen(port, '0.0.0.0', () => {
   console.log(`Buy & Sell classroom game: http://localhost:${port}`);
+  if (publicBaseUrl) {
+    console.log(`Student URL: ${publicBaseUrl}/`);
+  }
   console.log(`Fallback IP URL: http://${getLocalIp()}:${port}/`);
   if (disableMdns) {
     console.log('mDNS discovery is disabled. Use the fallback IP URL from student devices.');

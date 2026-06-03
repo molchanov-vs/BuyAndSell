@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { io } from 'socket.io-client';
-import { QRCodeSVG } from 'qrcode.react';
 import './styles.css';
 
 const socket = io();
@@ -1107,8 +1106,32 @@ function TeacherApp({ state, error, setError }) {
   }, []);
 
   useEffect(() => {
-    if (unlocked) socket.emit('join_as_teacher', { password: sessionStorage.getItem(TEACHER_PASSWORD_KEY) || password });
+    if (!unlocked) return;
+
+    const teacherPassword = sessionStorage.getItem(TEACHER_PASSWORD_KEY) || password;
+    if (!teacherPassword) {
+      sessionStorage.removeItem(TEACHER_STORAGE_KEY);
+      sessionStorage.removeItem(TEACHER_PASSWORD_KEY);
+      setUnlocked(false);
+      return;
+    }
+
+    socket.emit('join_as_teacher', { password: teacherPassword });
   }, [unlocked, password]);
+
+  useEffect(() => {
+    const handleTeacherAuthError = () => {
+      sessionStorage.removeItem(TEACHER_STORAGE_KEY);
+      sessionStorage.removeItem(TEACHER_PASSWORD_KEY);
+      setPassword('');
+      setUnlocked(false);
+    };
+
+    socket.on('teacher_auth_error', handleTeacherAuthError);
+    return () => {
+      socket.off('teacher_auth_error', handleTeacherAuthError);
+    };
+  }, []);
 
   useEffect(() => {
     if (state?.settings) {
@@ -1146,7 +1169,6 @@ function TeacherApp({ state, error, setError }) {
     sessionStorage.setItem(TEACHER_STORAGE_KEY, '1');
     sessionStorage.setItem(TEACHER_PASSWORD_KEY, password);
     setUnlocked(true);
-    socket.emit('join_as_teacher', { password });
   }
 
   function updateSetting(key, value) {
@@ -1367,7 +1389,7 @@ function TeacherApp({ state, error, setError }) {
           <section className="panel">
             <p className="eyebrow">Dashboard</p>
             <div className="segmented">
-              <button className={state.dashboardView === 'join' ? 'active' : ''} onClick={() => socket.emit('teacher_dashboard_view', { view: 'join' })}>Вход</button>
+              <button className={state.dashboardView === 'join' ? 'active' : ''} onClick={() => socket.emit('teacher_dashboard_view', { view: 'join' })}>Лобби</button>
               <button className={state.dashboardView === 'wifi' ? 'active' : ''} onClick={() => socket.emit('teacher_dashboard_view', { view: 'wifi' })}>Wi-Fi</button>
               <button className={state.dashboardView === 'summary' ? 'active' : ''} onClick={() => socket.emit('teacher_dashboard_view', { view: 'summary' })}>Итоги</button>
             </div>
@@ -2077,10 +2099,7 @@ function RoundWinners({ rounds }) {
 }
 
 function DashboardApp({ state }) {
-  const [info, setInfo] = useState(null);
-
   useEffect(() => {
-    fetch('/api/info').then((response) => response.json()).then(setInfo).catch(() => {});
     socket.emit('join_dashboard');
   }, []);
 
@@ -2100,17 +2119,34 @@ function DashboardApp({ state }) {
     );
   }
 
+  const lobbyPairCount = state
+    ? state.phase === 'lobby'
+      ? Math.floor(state.playerCount / 2)
+      : state.progress?.totalPairs ?? Math.floor(state.playerCount / 2)
+    : '-';
+
   if (!state || state.dashboardView === 'join' || state.phase === 'lobby') {
     return (
       <main className="dashboardScreen">
         <section className="dashboardJoin">
           <div>
             <p className="eyebrow gameTitle">Buy & Sell</p>
-            <h1>Вход в игру</h1>
-            {info && <strong className="bigUrl">{info.joinUrl}</strong>}
+            <h1>Ожидаем старт</h1>
+            <p className="dashboardLead">Игроки подключаются автоматически через игровую сеть.</p>
           </div>
-          <div className="dashboardQrCard">
-            {info ? <QRCodeSVG value={info.joinUrl} size={300} bgColor="#ffffff" fgColor="#07131f" /> : <p>Загрузка...</p>}
+          <div className="dashboardLobbyStats">
+            <div>
+              <span>Игроки</span>
+              <strong>{state?.playerCount ?? '-'}</strong>
+            </div>
+            <div>
+              <span>Подключены</span>
+              <strong>{state?.connectedCount ?? '-'}</strong>
+            </div>
+            <div>
+              <span>Пары</span>
+              <strong>{lobbyPairCount}</strong>
+            </div>
           </div>
         </section>
       </main>

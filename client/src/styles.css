@@ -1463,6 +1463,44 @@ label {
   color: #bff8ef;
 }
 
+.dashboardLead {
+  max-width: 620px;
+  margin-top: 18px;
+  color: #a4c2c4;
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.dashboardLobbyStats {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.dashboardLobbyStats div {
+  display: grid;
+  gap: 6px;
+  min-height: 104px;
+  align-content: center;
+  padding: 20px;
+  border: 1px solid rgba(164, 194, 196, 0.18);
+  border-radius: 8px;
+  background: rgba(11, 29, 46, 0.78);
+}
+
+.dashboardLobbyStats span {
+  color: #a4c2c4;
+  font-size: 16px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.dashboardLobbyStats strong {
+  color: #f7fffb;
+  font-size: 46px;
+  line-height: 1;
+}
+
 .dashboardSummary {
   display: grid;
   gap: 22px;
