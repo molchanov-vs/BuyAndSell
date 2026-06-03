@@ -14,14 +14,16 @@ const require = createRequire(import.meta.url);
 const scenarioConfigs = {
   'scenario-1': require('../../../data/level-1.json'),
   'scenario-2': require('../../../data/level-2.json'),
-  'scenario-3': require('../../../data/level-3.json')
+  'scenario-3': require('../../../data/level-3.json'),
+  'scenario-4': require('../../../data/level-4.json')
 };
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const settingsConfigPaths = {
   'scenario-1': path.resolve(__dirname, '../../../data/level-1-settings.json'),
   'scenario-2': path.resolve(__dirname, '../../../data/level-2-settings.json'),
-  'scenario-3': path.resolve(__dirname, '../../../data/level-3-settings.json')
+  'scenario-3': path.resolve(__dirname, '../../../data/level-3-settings.json'),
+  'scenario-4': path.resolve(__dirname, '../../../data/level-4-settings.json')
 };
 
 const PHASES = {
@@ -58,6 +60,7 @@ const DEFAULT_SETTINGS_CONFIG = {
 
 const SCENARIOS = {
   'scenario-1': {
+    order: 1,
     key: 'scenario-1',
     gameId: 'buy-and-sell-scenario-1',
     title: 'Сценарий 1. Training Mode: Buyer and Seller',
@@ -67,9 +70,11 @@ const SCENARIOS = {
     scoring: 'no_ranking',
     firstMoverMode: 'buyer',
     valueMode: 'fixed',
+    shufflePairs: true,
     teacherHints: []
   },
   'scenario-2': {
+    order: 2,
     key: 'scenario-2',
     gameId: 'buy-and-sell-scenario-2',
     title: 'Сценарий 2. Закрытые данные: одно предложение',
@@ -79,9 +84,11 @@ const SCENARIOS = {
     scoring: 'profit',
     firstMoverMode: 'alternating',
     valueMode: 'private_random',
+    shufflePairs: true,
     teacherHints: []
   },
   'scenario-3': {
+    order: 3,
     key: 'scenario-3',
     gameId: 'buy-and-sell-scenario-3',
     title: 'Сценарий 3. Закрытые данные: короткий диалог',
@@ -91,6 +98,22 @@ const SCENARIOS = {
     scoring: 'profit',
     firstMoverMode: 'alternating',
     valueMode: 'private_random',
+    shufflePairs: true,
+    teacherHints: []
+  },
+  'scenario-4': {
+    order: 4,
+    key: 'scenario-4',
+    gameId: 'buy-and-sell-scenario-4',
+    title: 'Сценарий 4. Repeated Pairs: репутация и взаимность',
+    shortTitle: 'Repeated Pairs',
+    training: false,
+    openData: false,
+    scoring: 'profit',
+    firstMoverMode: 'alternating',
+    valueMode: 'private_random',
+    repeatedPairs: true,
+    repeatedPairRoleMode: 'swap_after_round_2',
     teacherHints: []
   }
 };
@@ -110,6 +133,10 @@ function scenarioFromKey(key = DEFAULT_SCENARIO_KEY) {
     scoring: scenario.scoring,
     firstMoverMode: scenario.firstMoverMode,
     valueMode: scenario.valueMode,
+    order: scenario.order,
+    shufflePairs: scenario.shufflePairs,
+    repeatedPairs: scenario.repeatedPairs,
+    repeatedPairRoleMode: scenario.repeatedPairRoleMode,
     teacherHints: fileConfig.teacherHints || scenario.teacherHints || []
   };
 }
@@ -117,13 +144,15 @@ function scenarioFromKey(key = DEFAULT_SCENARIO_KEY) {
 function publicScenario(scenario) {
   return {
     id: scenario.key,
+    order: scenario.order,
     gameId: scenario.gameId,
     title: scenario.title,
     shortTitle: scenario.shortTitle,
     training: scenario.training,
     openData: scenario.openData,
     scoring: scenario.scoring,
-    scenarioType: scenario.scenarioType
+    scenarioType: scenario.scenarioType,
+    repeatedPairs: Boolean(scenario.repeatedPairs)
   };
 }
 
@@ -351,8 +380,20 @@ function getPartnerId(pair, playerId) {
   return pair.buyerId === playerId ? pair.sellerId : pair.buyerId;
 }
 
-function getPairPlayerIds(pair) {
-  return [pair.buyerId, pair.sellerId].filter(Boolean);
+function pairMemberIds(pair) {
+  return [
+    pair?.buyerId ?? pair?.buyer?.id,
+    pair?.sellerId ?? pair?.seller?.id
+  ].filter(Boolean).sort();
+}
+
+function samePairMembers(left, right) {
+  const leftIds = pairMemberIds(left);
+  const rightIds = pairMemberIds(right);
+  return leftIds.length === 2
+    && rightIds.length === 2
+    && leftIds[0] === rightIds[0]
+    && leftIds[1] === rightIds[1];
 }
 
 function getRolePlayerId(pair, role) {
@@ -416,6 +457,176 @@ function createPairValues(settings, scenario, random) {
     buyerMax: randomInteger(sellerMin + minSurplus, high, random),
     sellerMin
   };
+}
+
+function shuffleItems(items, random) {
+  const shuffled = [...items];
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(random() * (index + 1));
+    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+  }
+  return shuffled;
+}
+
+function previousPartnerId(previousRound, playerId) {
+  const previousPair = getPairByPlayer(previousRound, playerId);
+  return getPartnerId(previousPair, playerId);
+}
+
+function previousRole(previousRound, playerId) {
+  const previousPair = getPairByPlayer(previousRound, playerId);
+  return getPlayerRole(previousPair, playerId);
+}
+
+function repeatsPreviousPair(previousRound, buyer, seller) {
+  if (!previousRound || !buyer || !seller) return false;
+  return previousPartnerId(previousRound, buyer.id) === seller.id;
+}
+
+function createSequentialPairPlans(orderedPlayers, roundNumber) {
+  const plans = [];
+  for (let index = 0; index < orderedPlayers.length; index += 2) {
+    const first = orderedPlayers[index];
+    const second = orderedPlayers[index + 1];
+
+    if (!first || !second) {
+      if (first) plans.push({ observer: first });
+      continue;
+    }
+
+    const shouldSwapRoles = roundNumber % 2 === 0;
+    plans.push({
+      buyer: shouldSwapRoles ? second : first,
+      seller: shouldSwapRoles ? first : second
+    });
+  }
+  return plans;
+}
+
+function createRepeatedPairPlans(orderedPlayers, previousRound, roundNumber, scenario) {
+  const playersById = new Map(orderedPlayers.map((player) => [player.id, player]));
+  const usedPlayerIds = new Set();
+  const plans = [];
+  const shouldSwapRoles = scenario.repeatedPairRoleMode === 'swap_after_round_2' && roundNumber >= 3;
+
+  for (const previousPair of previousRound?.pairs || []) {
+    const baseBuyer = playersById.get(previousPair.baseBuyerId || previousPair.buyerId);
+    const baseSeller = playersById.get(previousPair.baseSellerId || previousPair.sellerId);
+
+    if (baseBuyer && baseSeller) {
+      usedPlayerIds.add(baseBuyer.id);
+      usedPlayerIds.add(baseSeller.id);
+      plans.push({
+        buyer: shouldSwapRoles ? baseSeller : baseBuyer,
+        seller: shouldSwapRoles ? baseBuyer : baseSeller,
+        baseBuyer,
+        baseSeller,
+        repeatedPairId: previousPair.repeatedPairId || `repeat-${previousPair.number}`,
+        roundInPair: (previousPair.roundInPair || 1) + 1
+      });
+      continue;
+    }
+
+    const lonePlayer = baseBuyer || baseSeller;
+    if (lonePlayer) {
+      usedPlayerIds.add(lonePlayer.id);
+      plans.push({ observer: lonePlayer });
+    }
+  }
+
+  const remainingPlayers = orderedPlayers.filter((player) => !usedPlayerIds.has(player.id));
+  return [
+    ...plans,
+    ...createSequentialPairPlans(remainingPlayers, 1)
+  ];
+}
+
+function assignUnplacedPlayersToRoleGroups(unplacedPlayers, buyers, sellers, random) {
+  for (const player of shuffleItems(unplacedPlayers, random)) {
+    if (buyers.length < sellers.length) {
+      buyers.push(player);
+    } else if (sellers.length < buyers.length) {
+      sellers.push(player);
+    } else if (random() < 0.5) {
+      buyers.push(player);
+    } else {
+      sellers.push(player);
+    }
+  }
+}
+
+function avoidPreviousPartnerRepeats(buyers, sellers, previousRound) {
+  const plannedSellers = [...sellers];
+  if (!previousRound || buyers.length < 2) return plannedSellers;
+
+  for (let index = 0; index < buyers.length; index += 1) {
+    if (!repeatsPreviousPair(previousRound, buyers[index], plannedSellers[index])) continue;
+
+    for (let swapIndex = 0; swapIndex < plannedSellers.length; swapIndex += 1) {
+      if (swapIndex === index) continue;
+
+      const currentSeller = plannedSellers[index];
+      const candidateSeller = plannedSellers[swapIndex];
+      const otherBuyer = buyers[swapIndex];
+      const fixesCurrentPair = !repeatsPreviousPair(previousRound, buyers[index], candidateSeller);
+      const keepsOtherPairFresh = !repeatsPreviousPair(previousRound, otherBuyer, currentSeller);
+      if (!fixesCurrentPair || !keepsOtherPairFresh) continue;
+
+      plannedSellers[index] = candidateSeller;
+      plannedSellers[swapIndex] = currentSeller;
+      break;
+    }
+  }
+
+  return plannedSellers;
+}
+
+function createShuffledRoleRotationPairPlans(orderedPlayers, previousRound, random) {
+  const buyers = [];
+  const sellers = [];
+  const unplacedPlayers = [];
+
+  for (const player of orderedPlayers) {
+    const nextRole = oppositeRole(previousRole(previousRound, player.id));
+    if (nextRole === 'buyer') {
+      buyers.push(player);
+    } else if (nextRole === 'seller') {
+      sellers.push(player);
+    } else {
+      unplacedPlayers.push(player);
+    }
+  }
+
+  assignUnplacedPlayersToRoleGroups(unplacedPlayers, buyers, sellers, random);
+
+  const shuffledBuyers = shuffleItems(buyers, random);
+  const shuffledSellers = shuffleItems(sellers, random);
+  const pairCount = Math.min(shuffledBuyers.length, shuffledSellers.length);
+  const pairBuyers = shuffledBuyers.slice(0, pairCount);
+  const pairSellers = avoidPreviousPartnerRepeats(
+    pairBuyers,
+    shuffledSellers.slice(0, pairCount),
+    previousRound
+  );
+  const observers = [
+    ...shuffledBuyers.slice(pairCount),
+    ...shuffledSellers.slice(pairCount)
+  ];
+
+  return [
+    ...pairBuyers.map((buyer, index) => ({ buyer, seller: pairSellers[index] })),
+    ...observers.map((observer) => ({ observer }))
+  ];
+}
+
+function createPairPlans(orderedPlayers, roundNumber, scenario, random, previousRound) {
+  if (scenario.repeatedPairs && previousRound) {
+    return createRepeatedPairPlans(orderedPlayers, previousRound, roundNumber, scenario);
+  }
+  if (scenario.shufflePairs && previousRound) {
+    return createShuffledRoleRotationPairPlans(orderedPlayers, previousRound, random);
+  }
+  return createSequentialPairPlans(orderedPlayers, roundNumber);
 }
 
 function offerRangeForPlayer(pair, playerId, settings, scenario) {
@@ -561,6 +772,8 @@ function summarizePair(pair, players, settings) {
   return {
     id: pair.id,
     number: pair.number,
+    repeatedPairId: pair.repeatedPairId || null,
+    roundInPair: pair.roundInPair || null,
     status: pair.status,
     buyer: buyer ? { id: buyer.id, name: buyer.name, connected: buyer.connected, isBot: Boolean(buyer.isBot) } : null,
     seller: seller ? { id: seller.id, name: seller.name, connected: seller.connected, isBot: Boolean(seller.isBot) } : null,
@@ -599,7 +812,51 @@ function summarizePair(pair, players, settings) {
   };
 }
 
-function createRoundFromPlayers(players, playerOrder, roundNumber, settings, now, scenario, random) {
+function repeatedPairHistoryForPlayer(pair, playerId, history = []) {
+  const pairHistory = [];
+  for (const roundResult of history) {
+    const previousPair = (roundResult.pairs || []).find((item) => samePairMembers(item, pair));
+    if (!previousPair) continue;
+
+    const isBuyer = previousPair.buyer?.id === playerId;
+    const isSeller = previousPair.seller?.id === playerId;
+    if (!isBuyer && !isSeller) continue;
+
+    pairHistory.push({
+      roundNumber: roundResult.roundNumber,
+      roundInPair: pairHistory.length + 1,
+      role: isBuyer ? 'buyer' : 'seller',
+      dealSuccess: Boolean(previousPair.deal),
+      price: previousPair.deal?.price ?? null,
+      ownBenefit: previousPair.deal ? (isBuyer ? previousPair.deal.buyerBenefit : previousPair.deal.sellerBenefit) : 0,
+      partnerBenefit: previousPair.deal ? (isBuyer ? previousPair.deal.sellerBenefit : previousPair.deal.buyerBenefit) : 0,
+      noDealReason: previousPair.noDealReason || null
+    });
+  }
+  return pairHistory;
+}
+
+function pairReputationFromHistory(pairHistory = []) {
+  const successfulDeals = pairHistory.filter((item) => item.dealSuccess).length;
+  const last = pairHistory[pairHistory.length - 1] || null;
+  const averageBenefitGap = successfulDeals
+    ? Number((
+        pairHistory
+          .filter((item) => item.dealSuccess)
+          .reduce((sum, item) => sum + Math.abs(item.ownBenefit - item.partnerBenefit), 0) / successfulDeals
+      ).toFixed(1))
+    : null;
+
+  return {
+    roundsTogether: pairHistory.length,
+    successfulDeals,
+    noDeals: pairHistory.length - successfulDeals,
+    averageBenefitGap,
+    lastDealSuccess: last?.dealSuccess ?? null
+  };
+}
+
+function createRoundFromPlayers(players, playerOrder, roundNumber, settings, now, scenario, random, previousRound = null) {
   const orderedPlayers = playerOrder
     .map((playerId) => players[playerId])
     .filter(Boolean);
@@ -610,23 +867,17 @@ function createRoundFromPlayers(players, playerOrder, roundNumber, settings, now
     resetRoundPlayer(player);
   }
 
-  for (let index = 0; index < orderedPlayers.length; index += 2) {
-    const first = orderedPlayers[index];
-    const second = orderedPlayers[index + 1];
-
-    if (!first || !second) {
-      if (first) {
-        first.role = 'observer';
-        first.pairId = null;
-        unpairedPlayerIds.push(first.id);
-      }
+  for (const plan of createPairPlans(orderedPlayers, roundNumber, scenario, random, previousRound)) {
+    if (plan.observer) {
+      plan.observer.role = 'observer';
+      plan.observer.pairId = null;
+      unpairedPlayerIds.push(plan.observer.id);
       continue;
     }
 
     const pairNumber = pairs.length + 1;
-    const shouldSwapRoles = roundNumber % 2 === 0;
-    const buyer = shouldSwapRoles ? second : first;
-    const seller = shouldSwapRoles ? first : second;
+    const buyer = plan.buyer;
+    const seller = plan.seller;
     const pairId = `pair-${roundNumber}-${pairNumber}`;
 
     buyer.role = 'buyer';
@@ -640,6 +891,10 @@ function createRoundFromPlayers(players, playerOrder, roundNumber, settings, now
     pairs.push({
       id: pairId,
       number: pairNumber,
+      repeatedPairId: plan.repeatedPairId || (scenario.repeatedPairs ? `repeat-${pairNumber}` : null),
+      roundInPair: plan.roundInPair || (scenario.repeatedPairs ? 1 : null),
+      baseBuyerId: plan.baseBuyer?.id || buyer.id,
+      baseSellerId: plan.baseSeller?.id || seller.id,
       buyerId: buyer.id,
       sellerId: seller.id,
       firstMoverRole,
@@ -944,8 +1199,20 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
   function submitOffer(playerId, price) {
     const pair = getPairByPlayer(state.round, playerId);
     const scenario = activeScenario();
-    if (state.phase !== PHASES.DECISION || state.isPaused || !pair || pairIsSettled(pair)) {
-      return { error: 'Сейчас нельзя предложить цену.' };
+    if (state.phase !== PHASES.DECISION) {
+      const message = state.phase === PHASES.RESULT || state.phase === PHASES.GAME_OVER
+        ? 'Раунд уже завершен. Ждите следующий раунд.'
+        : 'Игра еще не началась.';
+      return { error: message };
+    }
+    if (state.isPaused) {
+      return { error: 'Игра на паузе. Ждите команду ведущего.' };
+    }
+    if (!pair) {
+      return { error: 'У вас пока нет пары.' };
+    }
+    if (pairIsSettled(pair)) {
+      return { error: 'Пара уже завершила раунд. Ждите следующий раунд.' };
     }
 
     const requestedPrice = Number(price);
@@ -1188,6 +1455,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       return { ok: true, gameOver: true };
     }
 
+    const previousRound = state.round;
     state.roundNumber += 1;
     state.round = createRoundFromPlayers(
       state.players,
@@ -1196,7 +1464,8 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       state.settings,
       now,
       activeScenario(),
-      random
+      random,
+      previousRound
     );
     state.phase = PHASES.DECISION;
     state.timerEndsAt = now() + state.settings.dealSeconds * 1000;
@@ -1319,11 +1588,21 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     const scenario = activeScenario();
     const pairSummary = summarizePair(pair, state.players, state.settings);
     const offerRange = offerRangeForPlayer(pair, playerId, state.settings, scenario);
+    const repeatedPairHistory = scenario.repeatedPairs
+      ? repeatedPairHistoryForPlayer(pair, playerId, state.history)
+      : [];
+    const repeatedPairData = scenario.repeatedPairs
+      ? {
+          repeatedPairHistory,
+          pairReputation: pairReputationFromHistory(repeatedPairHistory)
+        }
+      : {};
     if (scenario.openData) {
       return {
         ...pairSummary,
         openData: true,
-        offerRange
+        offerRange,
+        ...repeatedPairData
       };
     }
 
@@ -1338,7 +1617,8 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       totalSurplus: pairIsSettled(pair) ? pair.totalSurplus : null,
       dealPossible: pairIsSettled(pair) ? pairSummary.dealPossible : null,
       buyerSurplusIfAccepted: role === 'buyer' || pairIsSettled(pair) ? pairSummary.buyerSurplusIfAccepted : null,
-      sellerSurplusIfAccepted: role === 'seller' || pairIsSettled(pair) ? pairSummary.sellerSurplusIfAccepted : null
+      sellerSurplusIfAccepted: role === 'seller' || pairIsSettled(pair) ? pairSummary.sellerSurplusIfAccepted : null,
+      ...repeatedPairData
     };
   }
 

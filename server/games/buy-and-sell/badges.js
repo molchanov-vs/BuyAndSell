@@ -65,15 +65,15 @@ export const BADGE_CATALOG = {
 };
 
 const BADGE_SCENARIOS = {
-  first_deal: new Set(['scenario-1', 'scenario-2', 'scenario-3', 'scenario-6', 'scenario-8']),
-  valid_offer: new Set(['scenario-1', 'scenario-2', 'scenario-3', 'scenario-8']),
-  balanced_split: new Set(['scenario-1', 'scenario-2', 'scenario-3', 'scenario-6', 'scenario-8']),
-  good_first_offer: new Set(['scenario-2', 'scenario-3', 'scenario-8']),
-  saved_negotiation: new Set(['scenario-3', 'scenario-6', 'scenario-8']),
+  first_deal: new Set(['scenario-1', 'scenario-2', 'scenario-3', 'scenario-4', 'scenario-6', 'scenario-8']),
+  valid_offer: new Set(['scenario-1', 'scenario-2', 'scenario-3', 'scenario-4', 'scenario-8']),
+  balanced_split: new Set(['scenario-1', 'scenario-2', 'scenario-3', 'scenario-4', 'scenario-6', 'scenario-8']),
+  good_first_offer: new Set(['scenario-2', 'scenario-3', 'scenario-4', 'scenario-8']),
+  saved_negotiation: new Set(['scenario-3', 'scenario-4', 'scenario-6', 'scenario-8']),
   fair_play: new Set(['scenario-5']),
   insight_paid_off: new Set(['scenario-8']),
-  trust_worked: new Set(['scenario-6']),
-  chain_completed: new Set(['scenario-4', 'scenario-7'])
+  trust_worked: new Set(['scenario-4', 'scenario-6']),
+  chain_completed: new Set(['scenario-7'])
 };
 
 const P2P_BADGE_IDS = [

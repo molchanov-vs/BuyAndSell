@@ -26,6 +26,23 @@ function createQueuedTimers() {
   };
 }
 
+function assignmentsByPlayer(teacherState) {
+  const assignments = new Map();
+  for (const pair of teacherState.pairs || []) {
+    assignments.set(pair.buyer.id, { role: 'buyer', partnerId: pair.seller.id });
+    assignments.set(pair.seller.id, { role: 'seller', partnerId: pair.buyer.id });
+  }
+  return assignments;
+}
+
+function settleCurrentRound(game) {
+  const teacherState = game.publicStateForTeacher();
+  for (const pair of teacherState.pairs || []) {
+    assert.equal(game.submitOffer(pair.firstMoverId, pair.sellerMin).ok, true);
+    assert.equal(game.acceptOffer(pair.responderId).ok, true);
+  }
+}
+
 test('normalizes training settings to a valid buyer seller range', () => {
   assert.deepEqual(normalizeSettings({ roundsTotal: 9, buyerMax: 3, sellerMin: 5, dealSeconds: 999 }), {
     roundsTotal: 1,
@@ -111,6 +128,17 @@ test('valid offer can be accepted and computes both sides benefit', () => {
   assert.equal(buyerState.me.badgeHistory.some((badge) => badge.id === 'valid_offer'), true);
   assert.equal(buyerState.me.lastResult.badges.length, 2);
   assert.equal(teacherState.players[0].badges, undefined);
+});
+
+test('offer after completed round explains that the round is over', () => {
+  const game = createBuyAndSellGame();
+  const buyer = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
+  game.start();
+
+  assert.equal(game.submitOffer(buyer.id, 7).ok, true);
+  assert.equal(game.acceptOffer(seller.id).ok, true);
+  assert.match(game.submitOffer(buyer.id, 8).error, /Раунд уже завершен/);
 });
 
 test('offers outside the shared range are rejected with clear reasons', () => {
@@ -202,6 +230,30 @@ test('round two swaps roles and buyer remains the first mover role', () => {
   assert.equal(secondState.me.role, 'buyer');
   assert.equal(secondState.pair.firstMoverId, secondPlayer.id);
   assert.equal(secondState.pair.turnPlayerId, secondPlayer.id);
+});
+
+test('first three scenarios rotate roles and reshuffle partners between rounds', () => {
+  for (const scenarioId of ['scenario-1', 'scenario-2', 'scenario-3']) {
+    const game = createBuyAndSellGame({ random: () => 0 });
+    assert.equal(game.selectScenario(scenarioId).ok, true);
+    game.updateSettings({ roundsTotal: 2, buyerMax: 100, sellerMin: 60 });
+    const players = ['Аня', 'Борис', 'Вера', 'Глеб'].map((name) => (
+      game.addOrReconnectPlayer({ name }).player
+    ));
+
+    assert.equal(game.start().ok, true);
+    const firstRoundAssignments = assignmentsByPlayer(game.publicStateForTeacher());
+    settleCurrentRound(game);
+    assert.equal(game.nextRound().ok, true);
+    const secondRoundAssignments = assignmentsByPlayer(game.publicStateForTeacher());
+
+    for (const player of players) {
+      const first = firstRoundAssignments.get(player.id);
+      const second = secondRoundAssignments.get(player.id);
+      assert.equal(second.role, first.role === 'buyer' ? 'seller' : 'buyer', scenarioId);
+      assert.notEqual(second.partnerId, first.partnerId, scenarioId);
+    }
+  }
 });
 
 test('scenario can be changed after final without resetting connected players', () => {
@@ -433,6 +485,77 @@ test('scenario 3 final rejection is available only after a counter offer', () =>
   assert.equal(teacherState.phase, 'result');
   assert.equal(teacherState.pairs[0].status, 'no_deal');
   assert.equal(teacherState.pairs[0].noDealReason, 'possible_but_rejected');
+});
+
+test('scenario 4 keeps repeated partners and shows private pair history', () => {
+  const game = createBuyAndSellGame({ random: () => 0 });
+  assert.equal(game.selectScenario('scenario-4').ok, true);
+  game.updateSettings({ roundsTotal: 2, buyerMax: 100, sellerMin: 60 });
+  const players = ['Аня', 'Борис', 'Вера', 'Глеб'].map((name) => (
+    game.addOrReconnectPlayer({ name }).player
+  ));
+
+  assert.equal(game.start().ok, true);
+  const firstRoundAssignments = assignmentsByPlayer(game.publicStateForTeacher());
+  settleCurrentRound(game);
+  assert.equal(game.nextRound().ok, true);
+  const secondRoundAssignments = assignmentsByPlayer(game.publicStateForTeacher());
+
+  for (const player of players) {
+    const first = firstRoundAssignments.get(player.id);
+    const second = secondRoundAssignments.get(player.id);
+    assert.equal(second.partnerId, first.partnerId);
+    assert.equal(second.role, first.role);
+  }
+
+  const playerState = game.publicStateForPlayer(players[0].id);
+  assert.equal(playerState.scenario.repeatedPairs, true);
+  assert.equal(playerState.pair.roundInPair, 2);
+  assert.equal(playerState.pair.repeatedPairHistory.length, 1);
+  assert.equal(playerState.pair.pairReputation.successfulDeals, 1);
+  assert.equal(playerState.pair.repeatedPairHistory[0].dealSuccess, true);
+});
+
+test('scenario 4 swaps roles in round three without changing partners', () => {
+  const game = createBuyAndSellGame({ random: () => 0 });
+  assert.equal(game.selectScenario('scenario-4').ok, true);
+  game.updateSettings({ roundsTotal: 3, buyerMax: 100, sellerMin: 60 });
+  const players = ['Аня', 'Борис'].map((name) => (
+    game.addOrReconnectPlayer({ name }).player
+  ));
+
+  assert.equal(game.start().ok, true);
+  const firstRoundAssignments = assignmentsByPlayer(game.publicStateForTeacher());
+  settleCurrentRound(game);
+  assert.equal(game.nextRound().ok, true);
+  settleCurrentRound(game);
+  assert.equal(game.nextRound().ok, true);
+  const thirdRoundAssignments = assignmentsByPlayer(game.publicStateForTeacher());
+
+  for (const player of players) {
+    const first = firstRoundAssignments.get(player.id);
+    const third = thirdRoundAssignments.get(player.id);
+    assert.equal(third.partnerId, first.partnerId);
+    assert.equal(third.role, first.role === 'buyer' ? 'seller' : 'buyer');
+  }
+});
+
+test('scenario 4 awards trust badge after repeated successful pair deals', () => {
+  const game = createBuyAndSellGame({ random: () => 0 });
+  assert.equal(game.selectScenario('scenario-4').ok, true);
+  game.updateSettings({ roundsTotal: 2, buyerMax: 100, sellerMin: 60 });
+  const buyer = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
+
+  assert.equal(game.start().ok, true);
+  settleCurrentRound(game);
+  assert.equal(game.nextRound().ok, true);
+  settleCurrentRound(game);
+
+  const buyerState = game.publicStateForPlayer(buyer.id);
+  const sellerState = game.publicStateForPlayer(seller.id);
+  assert.equal(buyerState.me.lastBadges.some((badge) => badge.id === 'trust_worked'), true);
+  assert.equal(sellerState.me.lastBadges.some((badge) => badge.id === 'trust_worked'), true);
 });
 
 test('bot controller seeds 10 buy/sell pairs for simulation', () => {

@@ -12,6 +12,7 @@ export function attachBuyAndSellGame(io) {
   const dashboardSockets = new Set();
   let latestAiInsights = null;
   let pendingAiInsightsKey = null;
+  let latestRoundFinishedLogKey = null;
 
   function log(event, payload = {}) {
     eventLog.write(event, {
@@ -23,7 +24,10 @@ export function attachBuyAndSellGame(io) {
   const bots = createBuyAndSellBotController({
     game,
     onStateChange: emitState,
-    onLog: log
+    onLog: (event, payload = {}) => {
+      log(event, payload);
+      maybeLogCurrentRoundFinished();
+    }
   });
 
   function publicStateForTeacher() {
@@ -60,6 +64,26 @@ export function attachBuyAndSellGame(io) {
   function clearAiInsights() {
     latestAiInsights = null;
     pendingAiInsightsKey = null;
+  }
+
+  function roundFinishedLogKey(state, result) {
+    if (!state?.sessionId || !result?.roundNumber) return null;
+    return `${state.sessionId}:${state.activeScenarioId}:${result.roundNumber}:${result.finishReason}:${state.history?.length || 0}`;
+  }
+
+  function logRoundFinished({ trigger, result, state = publicStateForTeacher() } = {}) {
+    if (!result) return;
+    const key = roundFinishedLogKey(state, result);
+    if (key && key === latestRoundFinishedLogKey) return;
+    if (key) latestRoundFinishedLogKey = key;
+    log('round_finished', { trigger, result });
+  }
+
+  function maybeLogCurrentRoundFinished() {
+    const state = publicStateForTeacher();
+    const result = state.round?.result;
+    if (state.phase !== PHASES.RESULT || !result) return;
+    logRoundFinished({ trigger: result.finishReason || 'all_pairs_done', result, state });
   }
 
   async function generateAndEmitAiInsights({ state, automatic = false, targetSocketId = null, force = false } = {}) {
@@ -141,7 +165,8 @@ export function attachBuyAndSellGame(io) {
 
   setInterval(() => {
     if (game.maybeExpireRound()) {
-      log('round_finished', { trigger: 'timer', result: game.publicStateForTeacher().round?.result });
+      const state = publicStateForTeacher();
+      logRoundFinished({ trigger: 'timer', result: state.round?.result, state });
       emitState();
     }
   }, 500);
@@ -215,6 +240,7 @@ export function attachBuyAndSellGame(io) {
       if (result.error) socket.emit('join_error', { message: result.error });
       if (result.ok) clearAiInsights();
       log('teacher_scenario_selected', { requestedScenarioId: payload.scenarioId, result });
+      if (result.ok) latestRoundFinishedLogKey = null;
       emitState();
     });
 
@@ -255,7 +281,7 @@ export function attachBuyAndSellGame(io) {
       if (!teacherSockets.has(socket.id)) return;
       const result = game.finishRound('teacher');
       if (result.error) socket.emit('join_error', { message: result.error });
-      log('round_finished', { trigger: 'teacher', result });
+      logRoundFinished({ trigger: 'teacher', result: result.result });
       emitState();
     });
 
@@ -280,6 +306,7 @@ export function attachBuyAndSellGame(io) {
       const result = game.nextRound();
       if (result.error) socket.emit('join_error', { message: result.error });
       log('teacher_next_round', { result });
+      if (result.ok && !result.gameOver) latestRoundFinishedLogKey = null;
       emitState();
     });
 
@@ -289,6 +316,7 @@ export function attachBuyAndSellGame(io) {
       bots.resetRuntime();
       game.reset();
       clearAiInsights();
+      latestRoundFinishedLogKey = null;
       io.emit('session_reset', {});
       emitState();
     });
@@ -343,6 +371,7 @@ export function attachBuyAndSellGame(io) {
       const result = game.acceptOffer(playerId);
       if (result.error) socket.emit('join_error', { message: result.error });
       log('player_offer_accepted', { playerId, result });
+      maybeLogCurrentRoundFinished();
       emitState();
     });
 
@@ -352,6 +381,7 @@ export function attachBuyAndSellGame(io) {
       const result = game.rejectOffer(playerId);
       if (result.error) socket.emit('join_error', { message: result.error });
       log('player_offer_rejected', { playerId, result });
+      maybeLogCurrentRoundFinished();
       emitState();
     });
 

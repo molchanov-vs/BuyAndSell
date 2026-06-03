@@ -198,6 +198,10 @@ function roleLabel(role) {
   return 'Игрок';
 }
 
+function scenarioMenuLabel(scenario) {
+  return scenario.order ? `${scenario.order}. ${scenario.shortTitle}` : scenario.shortTitle;
+}
+
 function phaseLabel(phase) {
   if (phase === 'lobby') return 'Лобби';
   if (phase === 'decision') return 'Сделки';
@@ -745,6 +749,7 @@ function DealScreen({ state, error }) {
             <strong>{me.role === 'buyer' ? 'Покупатель' : 'Продавец'}</strong>
             <p className="turnCue">{orderLabel}. {orderNote}</p>
             <p>{me.partner ? `Партнер: ${me.partner.name}` : 'Пара назначается системой'}</p>
+            <PairMemory pair={pair} />
           </section>
 
           <RoundNumbersCard pair={pair} me={me} firstMoverLabel={firstMoverLabel} />
@@ -817,6 +822,26 @@ function DealScreen({ state, error }) {
         </div>
       </section>
     </Shell>
+  );
+}
+
+function PairMemory({ pair }) {
+  const history = pair.repeatedPairHistory || [];
+  if (!history.length) return null;
+
+  const reputation = pair.pairReputation || {};
+  const last = history[history.length - 1];
+
+  return (
+    <div className="pairMemory">
+      <span>История пары</span>
+      <strong>{reputation.successfulDeals || 0}/{history.length} сделок</strong>
+      <p>
+        {last.dealSuccess
+          ? `Прошлый раунд: цена ${formatNumber(last.price)}, ты +${formatNumber(last.ownBenefit)}, партнер +${formatNumber(last.partnerBenefit)}.`
+          : 'В прошлом раунде сделки не было.'}
+      </p>
+    </div>
   );
 }
 
@@ -1111,9 +1136,12 @@ function IncomingOffer({
   const acceptance = offerAcceptanceForRole(pair, role, offer.price);
 
   return (
-    <div className="stack">
-      <p className="eyebrow">{offer.stage === 'counter_offer' ? 'Встречное предложение' : 'Предложение партнера'}</p>
-      <h2>{offer.price} монет</h2>
+    <div className="stack incomingOffer">
+      <p className="eyebrow">Твой ход</p>
+      <div className="incomingOfferHeader">
+        <span>{offer.stage === 'counter_offer' ? 'Встречное предложение' : 'Предложение партнера'}</span>
+        <strong>{offer.price} монет</strong>
+      </div>
       {pair.openData === false ? <PrivateProfitPreview preview={privatePreview} /> : <BenefitBar deal={deal} />}
       {!acceptance.canAccept && <p className="error">{acceptance.message}</p>}
       <div className="twoButtons">
@@ -1436,7 +1464,7 @@ function TeacherApp({ state, error, setError }) {
                 onChange={(event) => socket.emit('teacher_scenario', { scenarioId: event.target.value })}
               >
                 {scenarios.map((scenario) => (
-                  <option key={scenario.id} value={scenario.id}>{scenario.shortTitle}</option>
+                  <option key={scenario.id} value={scenario.id}>{scenarioMenuLabel(scenario)}</option>
                 ))}
               </select>
             </label>
