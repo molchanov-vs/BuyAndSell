@@ -365,6 +365,33 @@ export function attachBuyAndSellGame(io) {
       emitState();
     });
 
+    socket.on('market_post_offer', (payload = {}) => {
+      const playerId = studentSockets.get(socket.id);
+      if (!playerId) return;
+      const result = game.postMarketOffer(playerId, payload.price);
+      if (result.error) socket.emit('join_error', { message: result.error });
+      log('market_offer_posted', {
+        playerId,
+        requestedPrice: payload.price,
+        result
+      });
+      emitState();
+    });
+
+    socket.on('market_accept_offer', (payload = {}) => {
+      const playerId = studentSockets.get(socket.id);
+      if (!playerId) return;
+      const result = game.acceptMarketOffer(playerId, payload.offerId);
+      if (result.error) socket.emit('join_error', { message: result.error });
+      log('market_offer_accepted', {
+        playerId,
+        offerId: payload.offerId,
+        result
+      });
+      maybeLogCurrentRoundFinished();
+      emitState();
+    });
+
     socket.on('accept_offer', () => {
       const playerId = studentSockets.get(socket.id);
       if (!playerId) return;

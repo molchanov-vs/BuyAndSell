@@ -618,8 +618,14 @@ function PlayerApp({ state, error, setError }) {
   }
 
   if (state.phase === 'lobby') return <WaitingRoom state={state} />;
-  if (state.phase === 'decision') return <DealScreen state={state} error={error} />;
-  if (state.phase === 'result' || state.phase === 'game_over') return <PlayerResult state={state} />;
+  if (state.phase === 'decision') {
+    return state.scenario?.market
+      ? <MarketScreen state={state} error={error} />
+      : <DealScreen state={state} error={error} />;
+  }
+  if (state.phase === 'result' || state.phase === 'game_over') {
+    return state.scenario?.market ? <MarketPlayerResult state={state} /> : <PlayerResult state={state} />;
+  }
 
   return <LoadingScreen />;
 }
@@ -638,6 +644,212 @@ function WaitingRoom({ state }) {
         <p className="muted">Ведущий запустит выбранный сценарий.</p>
       </section>
     </Shell>
+  );
+}
+
+function marketRoleTitle(role) {
+  return role === 'buyer' ? 'Покупатель' : role === 'seller' ? 'Продавец' : 'Игрок';
+}
+
+function marketValueLabel(role) {
+  return role === 'buyer' ? 'Твой максимум' : 'Твой минимум';
+}
+
+function marketProfitForPrice(participant, price) {
+  if (!participant) return 0;
+  return participant.role === 'buyer' ? participant.value - price : price - participant.value;
+}
+
+function MarketScreen({ state, error }) {
+  const now = useNow();
+  const market = state.market;
+  const participant = market?.participant;
+  const range = market?.offerRange || { min: 0, max: 10 };
+  const ownOffer = market?.ownOffer || null;
+  const [price, setPrice] = useState(ownOffer?.price ?? Math.round((range.min + range.max) / 2));
+
+  useEffect(() => {
+    const nextRange = market?.offerRange || { min: 0, max: 10 };
+    const fallback = participant?.role === 'buyer'
+      ? Math.min(participant.value ?? nextRange.max, Math.max(nextRange.min, 7))
+      : Math.max(participant?.value ?? nextRange.min, Math.min(nextRange.max, 7));
+    setPrice(ownOffer?.price ?? fallback);
+  }, [state.roundNumber, participant?.role, participant?.value, range.min, range.max, ownOffer?.id]);
+
+  if (!market || !participant) {
+    return (
+      <Shell className="playerShell">
+        <section className="panel narrow centeredPanel">
+          <p className="eyebrow gameTitle">Buy & Sell</p>
+          <h1>Ждем рынок</h1>
+          <p className="muted">Ведущий готовит общий рынок.</p>
+        </section>
+      </Shell>
+    );
+  }
+
+  const normalizedPrice = clampPrice(price, range.min, range.max);
+  const isPaused = state.isPaused;
+  const deal = market.deal;
+  const isFinished = participant.status === 'deal' || participant.status === 'no_deal';
+  const priceChanged = !ownOffer || ownOffer.price !== normalizedPrice;
+  const canPostOffer = !isPaused && !isFinished && priceChanged;
+  const profitPreview = marketProfitForPrice(participant, normalizedPrice);
+  const availableOffers = market.availableOffers || [];
+
+  function postOffer() {
+    if (!canPostOffer) return;
+    socket.emit('market_post_offer', { price: normalizedPrice });
+  }
+
+  return (
+    <Shell className="playerShell marketShell">
+      <section className={`marketSurface${isPaused ? ' isPaused' : ''}`}>
+        <header className="dealHeader">
+          <div>
+            <p className="eyebrow gameTitle">Digital Market</p>
+            <h1>{marketRoleTitle(participant.role)}</h1>
+          </div>
+          <div className="timerBadge">{formatTimeLeft(state, now)}</div>
+        </header>
+
+        {isPaused && (
+          <div className="pauseOverlay" role="status" aria-live="polite">
+            <div>
+              <span>Пауза</span>
+              <strong>Игра остановлена ведущим</strong>
+              <p>Продолжим после команды ведущего.</p>
+            </div>
+          </div>
+        )}
+
+        <div className="marketGrid">
+          <section className={`roleCard marketRoleCard ${participant.role}`}>
+            <span>Твоя роль</span>
+            <strong>{marketRoleTitle(participant.role)}</strong>
+            <p>{marketValueLabel(participant.role)}: {participant.value}</p>
+            {deal ? (
+              <div className="marketDealMini">
+                <span>Сделка закрыта</span>
+                <strong>{deal.price} монет</strong>
+                <p>Твоя выгода: {formatProfit(marketProfitForPrice(participant, deal.price))}</p>
+              </div>
+            ) : ownOffer ? (
+              <div className="marketDealMini">
+                <span>Твоя заявка</span>
+                <strong>{ownOffer.price} монет</strong>
+                <p>Ее может принять игрок другой роли.</p>
+              </div>
+            ) : (
+              <p className="turnCue">Выставь свою цену или прими подходящую заявку.</p>
+            )}
+          </section>
+
+          <section className="numbersCard marketNumbers">
+            <div>
+              <span>Сделки</span>
+              <strong>{market.summary.completedDeals}/{market.summary.possibleDeals}</strong>
+            </div>
+            <div>
+              <span>Средняя цена</span>
+              <strong>{market.summary.averagePrice ?? '-'}</strong>
+            </div>
+            <div>
+              <span>Buyer на рынке</span>
+              <strong>{market.summary.activeBuyers}</strong>
+            </div>
+            <div>
+              <span>Seller на рынке</span>
+              <strong>{market.summary.activeSellers}</strong>
+            </div>
+          </section>
+
+          <section className="panel marketPostPanel">
+            <div className="sectionHeader">
+              <div>
+                <p className="eyebrow">{ownOffer ? 'Обновить заявку' : 'Новая заявка'}</p>
+                <h2>{normalizedPrice} монет</h2>
+              </div>
+              <div className="priceStepper">
+                <button className="ghost square" disabled={isPaused || isFinished} onClick={() => setPrice(normalizedPrice - 1)}>-</button>
+                <input
+                  value={normalizedPrice}
+                  disabled={isPaused || isFinished}
+                  inputMode="numeric"
+                  onChange={(event) => setPrice(event.target.value)}
+                />
+                <button className="ghost square" disabled={isPaused || isFinished} onClick={() => setPrice(normalizedPrice + 1)}>+</button>
+              </div>
+            </div>
+            <input
+              className="priceRange"
+              type="range"
+              min={range.min}
+              max={range.max}
+              value={normalizedPrice}
+              disabled={isPaused || isFinished}
+              onChange={(event) => setPrice(event.target.value)}
+            />
+            <div className="rangeLabels">
+              <span>{range.min}</span>
+              <span>{range.max}</span>
+            </div>
+            <div className="privatePreview">
+              <span>Твоя выгода при сделке</span>
+              <strong>{formatProfit(profitPreview)}</strong>
+              <small>Данные других игроков скрыты.</small>
+            </div>
+            <button className={canPostOffer ? 'primary big' : 'ghost big'} disabled={!canPostOffer} onClick={postOffer}>
+              {ownOffer ? 'Обновить цену' : 'Выставить цену'}
+            </button>
+          </section>
+
+          <section className="panel marketBoardPanel">
+            <div className="sectionHeader">
+              <div>
+                <p className="eyebrow">Доступные заявки</p>
+                <h2>{participant.role === 'buyer' ? 'Seller asks' : 'Buyer bids'}</h2>
+              </div>
+            </div>
+            <MarketOfferList offers={availableOffers} disabled={isPaused || isFinished} />
+            {error && <p className="error">{error}</p>}
+          </section>
+        </div>
+      </section>
+    </Shell>
+  );
+}
+
+function MarketOfferList({ offers = [], disabled = false }) {
+  const visibleOffers = offers.slice(0, 6);
+  if (!visibleOffers.length) {
+    return (
+      <div className="emptyMarketBoard">
+        <strong>Пока нет заявок</strong>
+        <p>Можно выставить свою цену и ждать ответа.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="marketOfferList">
+      {visibleOffers.map((offer) => (
+        <article key={offer.id} className={offer.canAccept ? 'marketOfferCard' : 'marketOfferCard blocked'}>
+          <div>
+            <span>{offer.type === 'bid' ? 'Покупает' : 'Продает'}</span>
+            <strong>{offer.price}</strong>
+            <small>{offer.playerName}</small>
+          </div>
+          <button
+            className={offer.canAccept ? 'success' : 'ghost'}
+            disabled={disabled || !offer.canAccept}
+            onClick={() => socket.emit('market_accept_offer', { offerId: offer.id })}
+          >
+            Принять
+          </button>
+        </article>
+      ))}
+    </div>
   );
 }
 
@@ -1196,6 +1408,81 @@ function EmptyOffer({ role, isFirstMover, isOpenFirst = false, firstMoverRole })
   );
 }
 
+function resultFeedbackForMarketPlayer(state) {
+  const market = state.market;
+  const participant = market?.participant;
+  const deal = market?.deal;
+
+  if (participant && deal) {
+    const isBuyer = participant.role === 'buyer';
+    const benefit = marketProfitForPrice(participant, deal.price);
+    const partnerBenefit = isBuyer ? deal.sellerBenefit : deal.buyerBenefit;
+    return {
+      type: benefit > 0 ? 'success_profit' : 'success_zero',
+      dealSuccess: true,
+      title: 'Сделка заключена',
+      amount: `Ты заработал ${formatProfit(benefit)}`,
+      role: participant.role,
+      benefit,
+      partnerBenefit,
+      price: deal.price,
+      actionLine: isBuyer ? `Ты купил за ${formatNumber(deal.price)}` : `Ты продал за ${formatNumber(deal.price)}`,
+      privateLabel: marketValueLabel(participant.role),
+      privateValue: participant.value,
+      partnerVisible: false,
+      failureReason: null
+    };
+  }
+
+  return {
+    type: 'failed_no_match',
+    dealSuccess: false,
+    title: 'Сделка не состоялась',
+    amount: 'Ты заработал 0',
+    role: participant?.role || 'observer',
+    benefit: 0,
+    price: null,
+    partnerVisible: false,
+    reason: 'В этом раунде не удалось найти подходящую цену.',
+    failureReason: 'market_no_deal'
+  };
+}
+
+function MarketPlayerResult({ state }) {
+  const reducedMotion = useReducedMotion();
+  const [settled, setSettled] = useState(reducedMotion);
+  const feedback = resultFeedbackForMarketPlayer(state);
+
+  useEffect(() => {
+    setSettled(reducedMotion);
+    if (reducedMotion) return undefined;
+    const timer = setTimeout(() => setSettled(true), 1200);
+    return () => clearTimeout(timer);
+  }, [state.roundNumber, state.phase, feedback.price, feedback.dealSuccess, reducedMotion]);
+
+  return (
+    <Shell className="playerShell resultShell">
+      <section
+        className={`panel resultPanel ${feedback.dealSuccess ? 'dealResultPanel' : 'noDealResultPanel'} ${reducedMotion ? 'reducedMotion' : ''}`}
+        data-feedback-type={feedback.type}
+        data-reduced-motion={reducedMotion ? 'true' : 'false'}
+        data-deal-success={feedback.dealSuccess ? 'true' : 'false'}
+        data-player-surplus={formatNumber(feedback.benefit)}
+        data-partner-surplus-visible="false"
+        data-failure-reason={feedback.failureReason || ''}
+      >
+        <p className="eyebrow gameTitle">Digital Market</p>
+        <h1>{state.phase === 'game_over' ? 'Сценарий завершен' : 'Итог рынка'}</h1>
+        {feedback.dealSuccess ? (
+          <DealResultFeedback feedback={feedback} settled={settled} />
+        ) : (
+          <NoDealResultFeedback feedback={feedback} settled={settled} />
+        )}
+      </section>
+    </Shell>
+  );
+}
+
 function PlayerResult({ state }) {
   const pair = state.pair || state.round?.result?.pairs?.find((item) => item.id === state.me?.pairId);
   const reducedMotion = useReducedMotion();
@@ -1391,6 +1678,7 @@ function TeacherApp({ state, error, setError }) {
   const canNext = state.phase === 'result';
   const canSelectScenario = state.phase === 'lobby' || state.phase === 'game_over';
   const bots = state.bots || null;
+  const isMarketScenario = Boolean(state.scenario?.market);
 
   return (
     <main className="teacherScreen">
@@ -1410,7 +1698,7 @@ function TeacherApp({ state, error, setError }) {
           <section className="panel teacherStats">
             <Stat label="Игроки" value={state.playerCount} />
             <Stat label="Подключены" value={state.connectedCount} />
-            <Stat label="Пары" value={progress.totalPairs || Math.floor(state.playerCount / 2)} />
+            <Stat label={isMarketScenario ? 'Потенциал сделок' : 'Пары'} value={progress.totalPairs || Math.floor(state.playerCount / 2)} />
             <Stat label="Средняя цена" value={progress.averagePrice ?? '-'} />
           </section>
 
@@ -1419,11 +1707,11 @@ function TeacherApp({ state, error, setError }) {
           <section className="panel">
             <div className="sectionHeader">
               <div>
-                <p className="eyebrow">Пары</p>
-                <h2>Buyer / Seller</h2>
+                <p className="eyebrow">{isMarketScenario ? 'Общий рынок' : 'Пары'}</p>
+                <h2>{isMarketScenario ? 'Заявки и сделки' : 'Buyer / Seller'}</h2>
               </div>
             </div>
-            <PairTable pairs={state.pairs} />
+            {isMarketScenario ? <MarketTable market={state.market} /> : <PairTable pairs={state.pairs} />}
           </section>
 
           <section className="panel">
@@ -1469,7 +1757,9 @@ function TeacherApp({ state, error, setError }) {
               </select>
             </label>
             <p className="muted scenarioNote">
-              {state.scenario?.openData === false
+              {isMarketScenario
+                ? 'Групповой рынок: игроки видят публичные заявки, но скрытые значения других игроков не раскрываются.'
+                : state.scenario?.openData === false
                 ? 'Закрытые данные: все цены остаются в заданном диапазоне, но приватное значение партнера скрыто.'
                 : 'Открытые данные: оба игрока видят весь диапазон сделки.'}
             </p>
@@ -1494,34 +1784,40 @@ function TeacherApp({ state, error, setError }) {
                 ))}
               </select>
             </label>
-            <label>
-              {state.scenario?.openData === false ? 'Максимальная цена' : 'Buyer максимум'}
-              <input
-                disabled={state.phase === 'decision'}
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                value={settingsDraft.buyerMax}
-                onFocus={() => setEditingSetting('buyerMax')}
-                onChange={(event) => updateNumberDraft('buyerMax', event.target.value)}
-                onBlur={() => commitNumberSetting('buyerMax')}
-                onKeyDown={(event) => commitNumberOnEnter(event, 'buyerMax')}
-              />
-            </label>
-            <label>
-              {state.scenario?.openData === false ? 'Минимальная цена' : 'Seller минимум'}
-              <input
-                disabled={state.phase === 'decision'}
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                value={settingsDraft.sellerMin}
-                onFocus={() => setEditingSetting('sellerMin')}
-                onChange={(event) => updateNumberDraft('sellerMin', event.target.value)}
-                onBlur={() => commitNumberSetting('sellerMin')}
-                onKeyDown={(event) => commitNumberOnEnter(event, 'sellerMin')}
-              />
-            </label>
+            {isMarketScenario ? (
+              <p className="muted scenarioNote">Значения Buyer и Seller берутся из сценарной сетки Digital Market.</p>
+            ) : (
+              <>
+                <label>
+                  {state.scenario?.openData === false ? 'Максимальная цена' : 'Buyer максимум'}
+                  <input
+                    disabled={state.phase === 'decision'}
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={settingsDraft.buyerMax}
+                    onFocus={() => setEditingSetting('buyerMax')}
+                    onChange={(event) => updateNumberDraft('buyerMax', event.target.value)}
+                    onBlur={() => commitNumberSetting('buyerMax')}
+                    onKeyDown={(event) => commitNumberOnEnter(event, 'buyerMax')}
+                  />
+                </label>
+                <label>
+                  {state.scenario?.openData === false ? 'Минимальная цена' : 'Seller минимум'}
+                  <input
+                    disabled={state.phase === 'decision'}
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={settingsDraft.sellerMin}
+                    onFocus={() => setEditingSetting('sellerMin')}
+                    onChange={(event) => updateNumberDraft('sellerMin', event.target.value)}
+                    onBlur={() => commitNumberSetting('sellerMin')}
+                    onKeyDown={(event) => commitNumberOnEnter(event, 'sellerMin')}
+                  />
+                </label>
+              </>
+            )}
             <label>
               Таймер
               <select disabled={state.phase === 'decision'} value={settings.dealSeconds} onChange={(event) => updateSetting('dealSeconds', event.target.value)}>
@@ -1922,6 +2218,93 @@ function PairTable({ pairs = [] }) {
   );
 }
 
+function MarketTable({ market }) {
+  if (!market) return <p className="muted">Рынок появится после старта сценария.</p>;
+
+  const offers = [
+    ...(market.bids || []).map((offer) => ({ ...offer, label: 'Bid' })),
+    ...(market.asks || []).map((offer) => ({ ...offer, label: 'Ask' }))
+  ].sort((left, right) => right.price - left.price);
+  const deals = market.deals || [];
+
+  return (
+    <div className="marketTeacherGrid">
+      <div className="marketTeacherStats">
+        <div>
+          <span>Сделки</span>
+          <strong>{market.completedDeals}/{market.possibleDeals}</strong>
+        </div>
+        <div>
+          <span>Средняя цена</span>
+          <strong>{market.averagePrice ?? '-'}</strong>
+        </div>
+        <div>
+          <span>Эффективность</span>
+          <strong>{formatPercent(market.marketEfficiency)}</strong>
+        </div>
+        <div>
+          <span>Без сделки</span>
+          <strong>{market.buyersWithoutDeal + market.sellersWithoutDeal}</strong>
+        </div>
+      </div>
+      <div className="tableWrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Тип</th>
+              <th>Игрок</th>
+              <th>Цена</th>
+              <th>Статус</th>
+            </tr>
+          </thead>
+          <tbody>
+            {offers.length ? offers.map((offer) => (
+              <tr key={offer.id}>
+                <td>{offer.label}</td>
+                <td>{offer.playerName}</td>
+                <td>{offer.price}</td>
+                <td>Активна</td>
+              </tr>
+            )) : (
+              <tr>
+                <td colSpan="4">Активных заявок пока нет.</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <div className="tableWrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Buyer</th>
+              <th>Seller</th>
+              <th>Цена</th>
+              <th>Выгода</th>
+            </tr>
+          </thead>
+          <tbody>
+            {deals.length ? deals.slice().reverse().map((deal) => (
+              <tr key={deal.id}>
+                <td>{deal.number}</td>
+                <td>{deal.buyer?.name || '-'}</td>
+                <td>{deal.seller?.name || '-'}</td>
+                <td>{deal.price}</td>
+                <td>{deal.buyerBenefit}/{deal.sellerBenefit}</td>
+              </tr>
+            )) : (
+              <tr>
+                <td colSpan="5">Сделок пока нет.</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function StatusBadge({ pair }) {
   const label = {
     waiting_offer: 'Ждут цену',
@@ -1948,7 +2331,11 @@ function PlayerRoster({ players = [] }) {
           ].filter(Boolean).join(' ')}
         >
           <strong>{player.name}</strong>
-          <span>{player.isBot ? `Бот · ${roleLabel(player.role)}` : roleLabel(player.role)}</span>
+          <span>
+            {player.isBot ? 'Бот · ' : ''}
+            {roleLabel(player.role)}
+            {player.marketValue != null ? ` · ${player.marketValue}` : ''}
+          </span>
         </div>
       ))}
     </div>
@@ -2023,10 +2410,10 @@ function DashboardResults({ state }) {
           <div className="sectionHeader">
             <div>
               <p className="eyebrow">Последний раунд</p>
-              <h2>Пары и статусы</h2>
+              <h2>{state.scenario?.market ? 'Рынок и статусы' : 'Пары и статусы'}</h2>
             </div>
           </div>
-          <PairTable pairs={state.pairs} />
+          {state.scenario?.market ? <MarketTable market={state.market} /> : <PairTable pairs={state.pairs} />}
         </section>
       </section>
     </main>
@@ -2249,6 +2636,8 @@ function DashboardApp({ state }) {
     socket.emit('join_dashboard');
   }, []);
 
+  const isMarketScenario = Boolean(state?.scenario?.market);
+
   if (state?.dashboardView === 'wifi') {
     return (
       <main className="dashboardScreen">
@@ -2290,7 +2679,7 @@ function DashboardApp({ state }) {
               <strong>{state?.connectedCount ?? '-'}</strong>
             </div>
             <div>
-              <span>Пары</span>
+              <span>{isMarketScenario ? 'Сделки' : 'Пары'}</span>
               <strong>{lobbyPairCount}</strong>
             </div>
           </div>
@@ -2309,7 +2698,7 @@ function DashboardApp({ state }) {
         <div className="dashboardTopline">
           <div>
             <p className="eyebrow gameTitle">{state.scenario?.shortTitle || 'Buy & Sell'}</p>
-            <h1>Buyer and Seller</h1>
+            <h1>{isMarketScenario ? 'Digital Market' : 'Buyer and Seller'}</h1>
           </div>
           <div className="dashboardMetric">
             <span>Сделки</span>
@@ -2321,7 +2710,7 @@ function DashboardApp({ state }) {
           </div>
         </div>
         <AnalyticsPanel history={state.history} settings={state.settings} compact />
-        <PairTable pairs={state.pairs} />
+        {isMarketScenario ? <MarketTable market={state.market} /> : <PairTable pairs={state.pairs} />}
       </section>
     </main>
   );

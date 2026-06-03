@@ -68,6 +68,8 @@ function nextBotIndex(players, reservedIndexes) {
 function formatAction({ type, pairNumber, playerName: name, price, accepted }) {
   if (type === 'offer') return `${name} предложил ${price} в паре ${pairNumber}`;
   if (type === 'response') return `${name} ${accepted ? 'принял' : 'отклонил'} цену ${price} в паре ${pairNumber}`;
+  if (type === 'market_offer') return `${name} выставил цену ${price} на общем рынке`;
+  if (type === 'market_accept') return `${name} принял цену ${price} на общем рынке`;
   if (type === 'advance') return 'Боты перешли к следующему раунду';
   if (type === 'game_over') return 'Боты завершили симуляцию';
   return 'Боты сделали ход';
@@ -225,6 +227,58 @@ export function createBuyAndSellBotController({
     return randomInteger(pair.sellerMin, pair.buyerMax, random);
   }
 
+  function marketParticipant(state, playerId) {
+    return (state.market?.participants || []).find((participant) => participant.playerId === playerId) || null;
+  }
+
+  function marketOfferForPlayer(state, playerId) {
+    return (state.market?.offers || []).find((offer) => offer.playerId === playerId) || null;
+  }
+
+  function marketOfferCanBeAccepted(state, participant, offer) {
+    if (!participant || !offer || offer.playerId === participant.playerId || offer.role === participant.role) {
+      return false;
+    }
+    const offerParticipant = marketParticipant(state, offer.playerId);
+    if (!offerParticipant || offerParticipant.status !== 'active') return false;
+    const buyer = participant.role === 'buyer' ? participant : offerParticipant;
+    const seller = participant.role === 'seller' ? participant : offerParticipant;
+    return offer.price <= buyer.value && offer.price >= seller.value;
+  }
+
+  function acceptableMarketOffers(state, participant) {
+    return (state.market?.offers || [])
+      .filter((offer) => marketOfferCanBeAccepted(state, participant, offer))
+      .sort((left, right) => (
+        participant.role === 'buyer'
+          ? left.price - right.price
+          : right.price - left.price
+      ));
+  }
+
+  function chooseMarketOfferPrice(participant, state) {
+    const buyerValues = (state.market?.participants || [])
+      .filter((item) => item.role === 'buyer')
+      .map((item) => item.value);
+    const maxBuyerValue = buyerValues.length ? Math.max(...buyerValues) : participant.value;
+
+    if (participant.role === 'buyer') {
+      const low = Math.max(0, participant.value - 3);
+      return randomInteger(low, participant.value, random);
+    }
+
+    const high = Math.max(participant.value, Math.min(maxBuyerValue, participant.value + 3));
+    return randomInteger(participant.value, high, random);
+  }
+
+  function chooseMarketReplacementPrice(participant, ownOffer) {
+    if (!ownOffer) return null;
+    if (participant.role === 'buyer') {
+      return ownOffer.price < participant.value ? ownOffer.price + 1 : null;
+    }
+    return ownOffer.price > participant.value ? ownOffer.price - 1 : null;
+  }
+
   function openFirstBotPlayerId(pair, state) {
     if (pair.turnRole !== 'open') return pair.turnPlayerId;
     const candidates = [pair.buyer?.id, pair.seller?.id].filter((playerId) => isBotPlayer(playerId, state));
@@ -286,6 +340,49 @@ export function createBuyAndSellBotController({
     onStateChange();
   }
 
+  function runMarketAction(playerId, roundNumber) {
+    const state = currentState();
+    if (state.phase !== PHASES.DECISION || state.isPaused || state.roundNumber !== roundNumber || !state.scenario?.market) return;
+
+    const participant = marketParticipant(state, playerId);
+    if (!participant || participant.status !== 'active' || !isBotPlayer(playerId, state)) return;
+
+    const acceptableOffers = acceptableMarketOffers(state, participant);
+    if (acceptableOffers.length && random() < botSettings.acceptProbability) {
+      const offer = acceptableOffers[0];
+      const result = game.acceptMarketOffer(playerId, offer.id);
+      recordAction({
+        event: 'bot_market_offer_accepted',
+        type: 'market_accept',
+        roundNumber,
+        playerId,
+        playerName: playerName(state.players, playerId),
+        offerId: offer.id,
+        price: offer.price,
+        accepted: true
+      }, result);
+      onStateChange();
+      return;
+    }
+
+    const ownOffer = marketOfferForPlayer(state, playerId);
+    const price = ownOffer
+      ? chooseMarketReplacementPrice(participant, ownOffer)
+      : chooseMarketOfferPrice(participant, state);
+    if (!Number.isFinite(price)) return;
+
+    const result = game.postMarketOffer(playerId, price);
+    recordAction({
+      event: ownOffer ? 'bot_market_offer_updated' : 'bot_market_offer_posted',
+      type: 'market_offer',
+      roundNumber,
+      playerId,
+      playerName: playerName(state.players, playerId),
+      price
+    }, result);
+    onStateChange();
+  }
+
   function runAutoAdvance(roundNumber) {
     const state = currentState();
     if (state.phase !== PHASES.RESULT || state.roundNumber !== roundNumber) return;
@@ -308,10 +405,22 @@ export function createBuyAndSellBotController({
       return;
     }
 
-    if (state.phase !== PHASES.DECISION) clearScheduledActions(['offer:', 'response:']);
+    if (state.phase !== PHASES.DECISION) clearScheduledActions(['offer:', 'response:', 'market:']);
     if (state.phase !== PHASES.RESULT) clearScheduledActions(['advance:']);
 
     if (state.phase === PHASES.DECISION && !state.isPaused) {
+      if (state.scenario?.market) {
+        for (const participant of state.market?.participants || []) {
+          if (participant.status !== 'active' || !isBotPlayer(participant.playerId, state)) continue;
+          scheduleAction(
+            `market:${state.roundNumber}:${participant.playerId}`,
+            actionDelay(botSettings, random),
+            () => runMarketAction(participant.playerId, state.roundNumber)
+          );
+        }
+        return;
+      }
+
       for (const pair of state.pairs || []) {
         const turnPlayerId = pair.turnPlayerId || openFirstBotPlayerId(pair, state);
         if (pair.status === 'waiting_offer' && !pair.currentOffer && isBotPlayer(turnPlayerId, state)) {

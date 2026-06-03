@@ -1,0 +1,33 @@
+{
+  "description": "Изменяемые параметры Digital Market. Значения Buyer/Seller берутся из data/digital-market.json; эти настройки управляют числом раундов и таймером.",
+  "defaultSettings": {
+    "roundsTotal": 2,
+    "buyerMax": 10,
+    "sellerMin": 4,
+    "dealSeconds": 150
+  },
+  "options": {
+    "roundsTotal": [
+      1,
+      2,
+      3
+    ],
+    "dealSeconds": [
+      90,
+      120,
+      150,
+      180,
+      240
+    ]
+  },
+  "ranges": {
+    "buyerMax": {
+      "min": 1,
+      "max": 20
+    },
+    "sellerMin": {
+      "min": 0,
+      "max": 20
+    }
+  }
+}

@@ -15,7 +15,8 @@ const scenarioConfigs = {
   'scenario-1': require('../../../data/level-1.json'),
   'scenario-2': require('../../../data/level-2.json'),
   'scenario-3': require('../../../data/level-3.json'),
-  'scenario-4': require('../../../data/level-4.json')
+  'scenario-4': require('../../../data/level-4.json'),
+  'digital-market': require('../../../data/digital-market.json')
 };
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,7 +24,8 @@ const settingsConfigPaths = {
   'scenario-1': path.resolve(__dirname, '../../../data/level-1-settings.json'),
   'scenario-2': path.resolve(__dirname, '../../../data/level-2-settings.json'),
   'scenario-3': path.resolve(__dirname, '../../../data/level-3-settings.json'),
-  'scenario-4': path.resolve(__dirname, '../../../data/level-4-settings.json')
+  'scenario-4': path.resolve(__dirname, '../../../data/level-4-settings.json'),
+  'digital-market': path.resolve(__dirname, '../../../data/digital-market-settings.json')
 };
 
 const PHASES = {
@@ -40,6 +42,9 @@ const DASHBOARD_VIEWS = {
 };
 
 const DEFAULT_SCENARIO_KEY = 'scenario-1';
+
+const DIGITAL_MARKET_BUYER_VALUES = [10, 10, 9, 9, 8, 8, 7, 7, 6, 6];
+const DIGITAL_MARKET_SELLER_VALUES = [4, 4, 5, 5, 6, 6, 7, 7, 8, 8];
 
 const DEFAULT_SETTINGS_CONFIG = {
   defaultSettings: {
@@ -115,6 +120,20 @@ const SCENARIOS = {
     repeatedPairs: true,
     repeatedPairRoleMode: 'swap_after_round_2',
     teacherHints: []
+  },
+  'digital-market': {
+    order: 5,
+    key: 'digital-market',
+    gameId: 'buy-and-sell-digital-market',
+    title: 'Групповая игра. Digital Market',
+    shortTitle: 'Digital Market',
+    training: false,
+    openData: false,
+    scoring: 'profit',
+    scenarioType: 'digital-market',
+    market: true,
+    valueMode: 'market_grid',
+    teacherHints: []
   }
 };
 
@@ -137,6 +156,8 @@ function scenarioFromKey(key = DEFAULT_SCENARIO_KEY) {
     shufflePairs: scenario.shufflePairs,
     repeatedPairs: scenario.repeatedPairs,
     repeatedPairRoleMode: scenario.repeatedPairRoleMode,
+    market: Boolean(scenario.market),
+    marketConfig: fileConfig.market || scenario.marketConfig || {},
     teacherHints: fileConfig.teacherHints || scenario.teacherHints || []
   };
 }
@@ -152,7 +173,8 @@ function publicScenario(scenario) {
     openData: scenario.openData,
     scoring: scenario.scoring,
     scenarioType: scenario.scenarioType,
-    repeatedPairs: Boolean(scenario.repeatedPairs)
+    repeatedPairs: Boolean(scenario.repeatedPairs),
+    market: Boolean(scenario.market)
   };
 }
 
@@ -856,6 +878,346 @@ function pairReputationFromHistory(pairHistory = []) {
   };
 }
 
+function marketValue(values, index, fallback) {
+  const list = Array.isArray(values) && values.length ? values : [fallback];
+  return clampNumber(list[index % list.length], 0, Number.MAX_SAFE_INTEGER);
+}
+
+function createMarketRoundFromPlayers(players, playerOrder, roundNumber, now, scenario) {
+  const orderedPlayers = playerOrder
+    .map((playerId) => players[playerId])
+    .filter(Boolean);
+  const buyerCount = Math.ceil(orderedPlayers.length / 2);
+  const buyerValues = scenario.marketConfig?.buyerValues || DIGITAL_MARKET_BUYER_VALUES;
+  const sellerValues = scenario.marketConfig?.sellerValues || DIGITAL_MARKET_SELLER_VALUES;
+  const participants = [];
+
+  for (const player of orderedPlayers) {
+    resetRoundPlayer(player);
+  }
+
+  for (const [index, player] of orderedPlayers.entries()) {
+    const role = index < buyerCount ? 'buyer' : 'seller';
+    const roleIndex = role === 'buyer' ? index : index - buyerCount;
+    const value = role === 'buyer'
+      ? marketValue(buyerValues, roleIndex, 10)
+      : marketValue(sellerValues, roleIndex, 4);
+
+    player.role = role;
+    player.pairId = null;
+    participants.push({
+      playerId: player.id,
+      role,
+      value,
+      status: 'active',
+      activeOfferId: null,
+      dealId: null
+    });
+  }
+
+  return {
+    number: roundNumber,
+    startedAt: now(),
+    market: true,
+    pairs: [],
+    participants,
+    offers: [],
+    deals: [],
+    unpairedPlayerIds: [],
+    result: null
+  };
+}
+
+function marketParticipantByPlayer(round, playerId) {
+  if (!round?.market) return null;
+  return round.participants.find((participant) => participant.playerId === playerId) || null;
+}
+
+function marketPlayerStatus(round, playerId) {
+  return marketParticipantByPlayer(round, playerId)?.status || null;
+}
+
+function marketMaxDeals(round) {
+  const buyers = (round?.participants || []).filter((participant) => participant.role === 'buyer').length;
+  const sellers = (round?.participants || []).filter((participant) => participant.role === 'seller').length;
+  return Math.min(buyers, sellers);
+}
+
+function marketPossibleStats(round) {
+  if (!round?.market) return { possibleDeals: 0, possibleSurplus: 0 };
+  const buyers = round.participants
+    .filter((participant) => participant.role === 'buyer')
+    .map((participant) => participant.value)
+    .sort((left, right) => right - left);
+  const sellers = round.participants
+    .filter((participant) => participant.role === 'seller')
+    .map((participant) => participant.value)
+    .sort((left, right) => left - right);
+  let possibleDeals = 0;
+  let possibleSurplus = 0;
+
+  for (let index = 0; index < Math.min(buyers.length, sellers.length); index += 1) {
+    if (buyers[index] < sellers[index]) break;
+    possibleDeals += 1;
+    possibleSurplus += buyers[index] - sellers[index];
+  }
+
+  return { possibleDeals, possibleSurplus };
+}
+
+function activeMarketOffers(round) {
+  return (round?.offers || []).filter((offer) => offer.status === 'active');
+}
+
+function publicMarketOffer(offer, players) {
+  const player = players[offer.playerId] || null;
+  return {
+    id: offer.id,
+    role: offer.role,
+    type: offer.role === 'buyer' ? 'bid' : 'ask',
+    playerId: offer.playerId,
+    playerName: player?.name || (offer.role === 'buyer' ? 'Buyer' : 'Seller'),
+    price: offer.price,
+    status: offer.status,
+    createdAt: offer.createdAt
+  };
+}
+
+function marketDealBenefits(deal) {
+  const buyerBenefit = deal.buyerMax - deal.price;
+  const sellerBenefit = deal.price - deal.sellerMin;
+  const totalSurplus = deal.buyerMax - deal.sellerMin;
+  return {
+    buyerBenefit,
+    sellerBenefit,
+    totalSurplus,
+    buyerShare: totalSurplus > 0 ? buyerBenefit / totalSurplus : 0,
+    sellerShare: totalSurplus > 0 ? sellerBenefit / totalSurplus : 0
+  };
+}
+
+function publicMarketDeal(deal, players) {
+  const benefits = marketDealBenefits(deal);
+  return {
+    id: deal.id,
+    number: deal.number,
+    buyer: players[deal.buyerId]
+      ? { id: deal.buyerId, name: players[deal.buyerId].name, isBot: Boolean(players[deal.buyerId].isBot) }
+      : null,
+    seller: players[deal.sellerId]
+      ? { id: deal.sellerId, name: players[deal.sellerId].name, isBot: Boolean(players[deal.sellerId].isBot) }
+      : null,
+    price: deal.price,
+    buyerMax: deal.buyerMax,
+    sellerMin: deal.sellerMin,
+    acceptedBy: deal.acceptedBy,
+    proposedBy: deal.proposedBy,
+    finishedAt: deal.finishedAt,
+    ...benefits
+  };
+}
+
+function marketDealAsPair(deal, players) {
+  const publicDeal = publicMarketDeal(deal, players);
+  return {
+    id: deal.id,
+    number: deal.number,
+    status: 'deal',
+    buyer: publicDeal.buyer,
+    seller: publicDeal.seller,
+    firstMoverRole: 'market',
+    firstMoverId: deal.proposedBy,
+    firstMoverName: players[deal.proposedBy]?.name || null,
+    responderRole: null,
+    responderId: deal.acceptedBy,
+    responderName: players[deal.acceptedBy]?.name || null,
+    turn: 'finished',
+    turnRole: null,
+    turnPlayerId: null,
+    buyerMax: deal.buyerMax,
+    sellerMin: deal.sellerMin,
+    totalSurplus: publicDeal.totalSurplus,
+    currentOffer: null,
+    firstOffer: {
+      id: deal.offerId,
+      price: deal.price,
+      proposerId: deal.proposedBy,
+      proposerName: players[deal.proposedBy]?.name || 'Игрок',
+      action: 'offer',
+      createdAt: deal.createdAt
+    },
+    counterOffer: null,
+    lastOffer: null,
+    offersCount: 1,
+    offerActionsCount: 1,
+    counterOffersCount: 0,
+    maxOffers: 1,
+    dealPossible: true,
+    buyerSurplusIfAccepted: publicDeal.buyerBenefit,
+    sellerSurplusIfAccepted: publicDeal.sellerBenefit,
+    surplusShareIfAccepted: {
+      buyer: publicDeal.buyerShare,
+      seller: publicDeal.sellerShare
+    },
+    rejectType: null,
+    deal: {
+      price: deal.price,
+      buyerBenefit: publicDeal.buyerBenefit,
+      sellerBenefit: publicDeal.sellerBenefit,
+      totalSurplus: publicDeal.totalSurplus,
+      buyerShare: publicDeal.buyerShare,
+      sellerShare: publicDeal.sellerShare,
+      acceptedBy: deal.acceptedBy,
+      proposedBy: deal.proposedBy,
+      finishedAt: deal.finishedAt
+    },
+    noDealReason: null
+  };
+}
+
+function summarizeMarket(round, players) {
+  if (!round?.market) return null;
+  const offers = activeMarketOffers(round).map((offer) => publicMarketOffer(offer, players));
+  const deals = (round.deals || []).map((deal) => publicMarketDeal(deal, players));
+  const prices = deals.map((deal) => deal.price).filter(Number.isFinite);
+  const activeBuyers = round.participants.filter((participant) => participant.role === 'buyer' && participant.status === 'active').length;
+  const activeSellers = round.participants.filter((participant) => participant.role === 'seller' && participant.status === 'active').length;
+  const possibleStats = marketPossibleStats(round);
+  const totalMarketSurplus = deals.reduce((sum, deal) => sum + deal.totalSurplus, 0);
+
+  return {
+    activeBuyers,
+    activeSellers,
+    maxDeals: marketMaxDeals(round),
+    possibleDeals: possibleStats.possibleDeals,
+    possibleSurplus: possibleStats.possibleSurplus,
+    completedDeals: deals.length,
+    averagePrice: prices.length ? Number((prices.reduce((sum, price) => sum + price, 0) / prices.length).toFixed(1)) : null,
+    minPrice: prices.length ? Math.min(...prices) : null,
+    maxPrice: prices.length ? Math.max(...prices) : null,
+    totalMarketSurplus,
+    marketEfficiency: possibleStats.possibleSurplus > 0 ? totalMarketSurplus / possibleStats.possibleSurplus : null,
+    participants: round.participants.map((participant) => ({
+      ...participant,
+      name: players[participant.playerId]?.name || 'Игрок',
+      isBot: Boolean(players[participant.playerId]?.isBot)
+    })),
+    offers,
+    bids: offers.filter((offer) => offer.role === 'buyer').sort((left, right) => right.price - left.price),
+    asks: offers.filter((offer) => offer.role === 'seller').sort((left, right) => left.price - right.price),
+    deals,
+    recentPrices: prices.slice(-8),
+    buyersWithoutDeal: round.participants.filter((participant) => participant.role === 'buyer' && participant.status !== 'deal').length,
+    sellersWithoutDeal: round.participants.filter((participant) => participant.role === 'seller' && participant.status !== 'deal').length
+  };
+}
+
+function marketOfferRange(round, participant) {
+  if (!round?.market || !participant) return null;
+  const buyerValues = round.participants
+    .filter((item) => item.role === 'buyer')
+    .map((item) => item.value);
+  const maxBuyerValue = buyerValues.length ? Math.max(...buyerValues) : 10;
+  if (participant.role === 'buyer') {
+    return { min: 0, max: participant.value };
+  }
+  return { min: participant.value, max: Math.max(participant.value, maxBuyerValue) };
+}
+
+function marketAcceptanceCheck(round, acceptingPlayerId, offer) {
+  if (!round?.market) return { ok: false, error: 'Сейчас нет общего рынка.' };
+  const participant = marketParticipantByPlayer(round, acceptingPlayerId);
+  if (!participant) return { ok: false, error: 'Вы пока не участвуете в рынке.' };
+  if (participant.status !== 'active') return { ok: false, error: 'Вы уже завершили сделку. Ждите следующий раунд.' };
+  if (!offer || offer.status !== 'active') return { ok: false, error: 'Эта заявка уже недоступна.' };
+  if (offer.playerId === acceptingPlayerId) return { ok: false, error: 'Свою заявку принимает другой игрок.' };
+  if (offer.role === participant.role) return { ok: false, error: 'Можно принимать только заявку другой роли.' };
+
+  const offerParticipant = marketParticipantByPlayer(round, offer.playerId);
+  if (!offerParticipant || offerParticipant.status !== 'active') {
+    return { ok: false, error: 'Автор заявки уже завершил сделку.' };
+  }
+
+  const buyer = participant.role === 'buyer' ? participant : offerParticipant;
+  const seller = participant.role === 'seller' ? participant : offerParticipant;
+
+  if (offer.price > buyer.value) {
+    return {
+      ok: false,
+      error: `Цена выше максимума Buyer (${buyer.value}). Сделку нельзя принять.`,
+      reason: 'above_buyer_value',
+      buyer,
+      seller
+    };
+  }
+
+  if (offer.price < seller.value) {
+    return {
+      ok: false,
+      error: `Цена ниже минимума Seller (${seller.value}). Сделку нельзя принять.`,
+      reason: 'below_seller_value',
+      buyer,
+      seller
+    };
+  }
+
+  return { ok: true, buyer, seller };
+}
+
+function publicMarketForPlayer(round, playerId, players) {
+  if (!round?.market) return null;
+  const participant = marketParticipantByPlayer(round, playerId);
+  if (!participant) return null;
+  const ownOffer = participant.activeOfferId
+    ? activeMarketOffers(round).find((offer) => offer.id === participant.activeOfferId) || null
+    : null;
+  const deal = participant.dealId
+    ? (round.deals || []).find((item) => item.id === participant.dealId) || null
+    : null;
+  const publicOffers = activeMarketOffers(round)
+    .filter((offer) => offer.playerId !== playerId)
+    .map((offer) => {
+      const check = marketAcceptanceCheck(round, playerId, offer);
+      return {
+        ...publicMarketOffer(offer, players),
+        canAccept: Boolean(check.ok),
+        acceptReason: check.ok ? null : check.error
+      };
+    });
+  const summary = summarizeMarket(round, players);
+
+  return {
+    participant: {
+      ...participant,
+      name: players[playerId]?.name || 'Игрок'
+    },
+    offerRange: marketOfferRange(round, participant),
+    ownOffer: ownOffer ? publicMarketOffer(ownOffer, players) : null,
+    availableOffers: publicOffers
+      .filter((offer) => offer.role !== participant.role)
+      .sort((left, right) => (
+        participant.role === 'buyer'
+          ? left.price - right.price
+          : right.price - left.price
+      )),
+    bids: summary.bids,
+    asks: summary.asks,
+    deal: deal ? publicMarketDeal(deal, players) : null,
+    summary: {
+      activeBuyers: summary.activeBuyers,
+      activeSellers: summary.activeSellers,
+      completedDeals: summary.completedDeals,
+      maxDeals: summary.maxDeals,
+      possibleDeals: summary.possibleDeals,
+      averagePrice: summary.averagePrice,
+      recentPrices: summary.recentPrices,
+      totalMarketSurplus: summary.totalMarketSurplus,
+      possibleSurplus: summary.possibleSurplus,
+      marketEfficiency: summary.marketEfficiency
+    }
+  };
+}
+
 function createRoundFromPlayers(players, playerOrder, roundNumber, settings, now, scenario, random, previousRound = null) {
   const orderedPlayers = playerOrder
     .map((playerId) => players[playerId])
@@ -962,6 +1324,42 @@ function buildRoundResult(round, players, settings, reason) {
     counterOffers,
     dealsAfterFirstOffer,
     dealsAfterCounterOffer,
+    pairs
+  };
+}
+
+function buildMarketRoundResult(round, players, reason) {
+  const market = summarizeMarket(round, players);
+  const pairs = (round.deals || []).map((deal) => marketDealAsPair(deal, players));
+  const averageBuyerBenefit = pairs.length
+    ? Number((pairs.reduce((sum, pair) => sum + (pair.deal?.buyerBenefit || 0), 0) / pairs.length).toFixed(1))
+    : 0;
+  const averageSellerBenefit = pairs.length
+    ? Number((pairs.reduce((sum, pair) => sum + (pair.deal?.sellerBenefit || 0), 0) / pairs.length).toFixed(1))
+    : 0;
+
+  return {
+    roundNumber: round.number,
+    finishReason: reason,
+    totalPairs: market.possibleDeals,
+    maxDeals: market.maxDeals,
+    completedPairs: market.completedDeals,
+    averagePrice: market.averagePrice,
+    averageBuyerBenefit,
+    averageSellerBenefit,
+    possibleButRejected: 0,
+    impossibleOffers: 0,
+    counterOffers: 0,
+    dealsAfterFirstOffer: market.completedDeals,
+    dealsAfterCounterOffer: 0,
+    minPrice: market.minPrice,
+    maxPrice: market.maxPrice,
+    buyersWithoutDeal: market.buyersWithoutDeal,
+    sellersWithoutDeal: market.sellersWithoutDeal,
+    totalMarketSurplus: market.totalMarketSurplus,
+    possibleMarketSurplus: market.possibleSurplus,
+    marketEfficiency: market.marketEfficiency,
+    market,
     pairs
   };
 }
@@ -1090,6 +1488,31 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
   }
 
   function recordRoundResultsForPlayers(roundResult, badgeEventsByPlayer = {}) {
+    if (roundResult.market) {
+      for (const participant of roundResult.market.participants || []) {
+        const deal = (roundResult.market.deals || []).find((item) => (
+          item.buyer?.id === participant.playerId || item.seller?.id === participant.playerId
+        ));
+        const isBuyer = participant.role === 'buyer';
+        const benefit = deal ? (isBuyer ? deal.buyerBenefit : deal.sellerBenefit) : 0;
+        const partnerBenefit = deal ? (isBuyer ? deal.sellerBenefit : deal.buyerBenefit) : 0;
+        recordPlayerRoundResult({
+          playerId: participant.playerId,
+          role: participant.role,
+          roundNumber: roundResult.roundNumber,
+          pairNumber: deal?.number ?? null,
+          pairId: deal?.id ?? null,
+          price: deal?.price ?? null,
+          benefit,
+          partnerBenefit,
+          dealSuccess: Boolean(deal),
+          noDealReason: deal ? null : 'market_no_deal',
+          badges: []
+        });
+      }
+      return;
+    }
+
     for (const pair of roundResult.pairs || []) {
       for (const playerId of [pair.buyer?.id, pair.seller?.id].filter(Boolean)) {
         const personalResult = personalResultForPair(pair, playerId, badgeEventsByPlayer);
@@ -1179,15 +1602,18 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       resetPlayerSessionProgress(player);
     }
     state.history = [];
-    state.round = createRoundFromPlayers(
-      state.players,
-      state.playerOrder,
-      state.roundNumber,
-      state.settings,
-      now,
-      activeScenario(),
-      random
-    );
+    const scenario = activeScenario();
+    state.round = scenario.market
+      ? createMarketRoundFromPlayers(state.players, state.playerOrder, state.roundNumber, now, scenario)
+      : createRoundFromPlayers(
+          state.players,
+          state.playerOrder,
+          state.roundNumber,
+          state.settings,
+          now,
+          scenario,
+          random
+        );
     state.phase = PHASES.DECISION;
     state.dashboardView = DASHBOARD_VIEWS.SUMMARY;
     state.timerEndsAt = now() + state.settings.dealSeconds * 1000;
@@ -1199,6 +1625,9 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
   function submitOffer(playerId, price) {
     const pair = getPairByPlayer(state.round, playerId);
     const scenario = activeScenario();
+    if (state.round?.market) {
+      return { error: 'В этом сценарии используйте заявку на общем рынке.' };
+    }
     if (state.phase !== PHASES.DECISION) {
       const message = state.phase === PHASES.RESULT || state.phase === PHASES.GAME_OVER
         ? 'Раунд уже завершен. Ждите следующий раунд.'
@@ -1382,6 +1811,121 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     return { ok: true, pairId: pair.id, noDeal: true };
   }
 
+  function postMarketOffer(playerId, price) {
+    if (state.phase !== PHASES.DECISION) {
+      const message = state.phase === PHASES.RESULT || state.phase === PHASES.GAME_OVER
+        ? 'Раунд уже завершен. Ждите следующий раунд.'
+        : 'Игра еще не началась.';
+      return { error: message };
+    }
+    if (state.isPaused) return { error: 'Игра на паузе. Ждите команду ведущего.' };
+    if (!state.round?.market) return { error: 'Сейчас нет общего рынка.' };
+
+    const participant = marketParticipantByPlayer(state.round, playerId);
+    if (!participant) return { error: 'Вы пока не участвуете в рынке.' };
+    if (participant.status !== 'active') {
+      return { error: 'Вы уже завершили сделку. Ждите следующий раунд.' };
+    }
+
+    const requestedPrice = Number(price);
+    if (!Number.isFinite(requestedPrice)) return { error: 'Введите цену числом.' };
+
+    const offerRange = marketOfferRange(state.round, participant);
+    const normalizedPrice = clampNumber(price, offerRange.min, offerRange.max);
+    if (requestedPrice < offerRange.min) {
+      return { error: `Цена слишком низкая. Минимум для вашей роли: ${offerRange.min}.` };
+    }
+    if (requestedPrice > offerRange.max) {
+      return { error: `Цена слишком высокая. Максимум для вашей роли: ${offerRange.max}.` };
+    }
+
+    const createdAt = now();
+    const replaced = Boolean(participant.activeOfferId);
+    for (const offer of state.round.offers) {
+      if (offer.playerId === playerId && offer.status === 'active') {
+        offer.status = 'replaced';
+        offer.replacedAt = createdAt;
+      }
+    }
+
+    const offer = {
+      id: crypto.randomUUID(),
+      playerId,
+      role: participant.role,
+      price: normalizedPrice,
+      status: 'active',
+      roundNumber: state.roundNumber,
+      createdAt
+    };
+    state.round.offers.push(offer);
+    participant.activeOfferId = offer.id;
+
+    return {
+      ok: true,
+      offer: publicMarketOffer(offer, state.players),
+      replaced
+    };
+  }
+
+  function acceptMarketOffer(playerId, offerId) {
+    if (state.phase !== PHASES.DECISION) {
+      const message = state.phase === PHASES.RESULT || state.phase === PHASES.GAME_OVER
+        ? 'Раунд уже завершен. Ждите следующий раунд.'
+        : 'Игра еще не началась.';
+      return { error: message };
+    }
+    if (state.isPaused) return { error: 'Игра на паузе. Ждите команду ведущего.' };
+    if (!state.round?.market) return { error: 'Сейчас нет общего рынка.' };
+
+    const offer = activeMarketOffers(state.round).find((item) => item.id === offerId) || null;
+    const check = marketAcceptanceCheck(state.round, playerId, offer);
+    if (!check.ok) return { error: check.error, reason: check.reason || null };
+
+    const acceptedAt = now();
+    const deal = {
+      id: `market-deal-${state.round.number}-${state.round.deals.length + 1}`,
+      number: state.round.deals.length + 1,
+      buyerId: check.buyer.playerId,
+      sellerId: check.seller.playerId,
+      buyerMax: check.buyer.value,
+      sellerMin: check.seller.value,
+      price: offer.price,
+      offerId: offer.id,
+      proposedBy: offer.playerId,
+      acceptedBy: playerId,
+      createdAt: offer.createdAt,
+      finishedAt: acceptedAt
+    };
+
+    for (const item of state.round.offers) {
+      if (item.status === 'active' && [deal.buyerId, deal.sellerId].includes(item.playerId)) {
+        item.status = item.id === offer.id ? 'accepted' : 'closed';
+        item.closedAt = acceptedAt;
+      }
+    }
+
+    check.buyer.status = 'deal';
+    check.buyer.dealId = deal.id;
+    check.buyer.activeOfferId = null;
+    check.seller.status = 'deal';
+    check.seller.dealId = deal.id;
+    check.seller.activeOfferId = null;
+    state.round.deals.push(deal);
+
+    let finished = null;
+    const possibleDeals = marketPossibleStats(state.round).possibleDeals;
+    if (state.round.deals.length >= possibleDeals) {
+      finished = finishRound('all_market_done');
+    }
+
+    return {
+      ok: true,
+      deal: publicMarketDeal(deal, state.players),
+      roundFinished: Boolean(finished?.ok),
+      result: finished?.result || null
+    };
+  }
+
   function setPause(paused) {
     if (state.phase !== PHASES.DECISION || !state.round) {
       return { error: 'Сейчас нельзя поставить паузу.' };
@@ -1413,19 +1957,37 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
   function finishRound(reason = 'teacher') {
     if (state.phase !== PHASES.DECISION || !state.round) return { error: 'Раунд не идет.' };
 
-    for (const pair of state.round.pairs) {
-      if (!pairIsSettled(pair)) {
-        const feasibility = pair.currentOffer ? offerFeasibility(pair, pair.currentOffer.price) : null;
-        pair.status = 'no_deal';
-        pair.noDealReason = reason === 'timer'
-          ? (feasibility?.dealPossible === false ? 'impossible_timeout' : 'timeout')
-          : 'facilitator_finished';
-        pair.rejectType = feasibility?.rejectType || null;
-        pair.currentOffer = null;
+    if (state.round.market) {
+      const finishedAt = now();
+      for (const participant of state.round.participants) {
+        if (participant.status === 'active') {
+          participant.status = 'no_deal';
+          participant.activeOfferId = null;
+        }
+      }
+      for (const offer of state.round.offers) {
+        if (offer.status === 'active') {
+          offer.status = reason === 'timer' ? 'expired' : 'closed';
+          offer.closedAt = finishedAt;
+        }
+      }
+    } else {
+      for (const pair of state.round.pairs) {
+        if (!pairIsSettled(pair)) {
+          const feasibility = pair.currentOffer ? offerFeasibility(pair, pair.currentOffer.price) : null;
+          pair.status = 'no_deal';
+          pair.noDealReason = reason === 'timer'
+            ? (feasibility?.dealPossible === false ? 'impossible_timeout' : 'timeout')
+            : 'facilitator_finished';
+          pair.rejectType = feasibility?.rejectType || null;
+          pair.currentOffer = null;
+        }
       }
     }
 
-    const result = buildRoundResult(state.round, state.players, state.settings, reason);
+    const result = state.round.market
+      ? buildMarketRoundResult(state.round, state.players, reason)
+      : buildRoundResult(state.round, state.players, state.settings, reason);
     const badgeAwards = awardRoundBadges({
       roundResult: result,
       history: state.history,
@@ -1457,16 +2019,19 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
 
     const previousRound = state.round;
     state.roundNumber += 1;
-    state.round = createRoundFromPlayers(
-      state.players,
-      state.playerOrder,
-      state.roundNumber,
-      state.settings,
-      now,
-      activeScenario(),
-      random,
-      previousRound
-    );
+    const scenario = activeScenario();
+    state.round = scenario.market
+      ? createMarketRoundFromPlayers(state.players, state.playerOrder, state.roundNumber, now, scenario)
+      : createRoundFromPlayers(
+          state.players,
+          state.playerOrder,
+          state.roundNumber,
+          state.settings,
+          now,
+          scenario,
+          random,
+          previousRound
+        );
     state.phase = PHASES.DECISION;
     state.timerEndsAt = now() + state.settings.dealSeconds * 1000;
     state.isPaused = false;
@@ -1488,6 +2053,20 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
   }
 
   function getRoundProgress() {
+    if (state.round?.market) {
+      const market = summarizeMarket(state.round, state.players);
+      return {
+        totalPairs: market.possibleDeals,
+        maxMarketDeals: market.maxDeals,
+        completedPairs: market.completedDeals,
+        settledPairs: market.completedDeals,
+        averagePrice: market.averagePrice,
+        unpairedCount: 0,
+        activeBuyers: market.activeBuyers,
+        activeSellers: market.activeSellers
+      };
+    }
+
     const totalPairs = state.round?.pairs.length || 0;
     const completedPairs = state.round?.pairs.filter((pair) => pair.status === 'deal').length || 0;
     const settledPairs = state.round?.pairs.filter(pairIsSettled).length || 0;
@@ -1511,15 +2090,22 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     return state.playerOrder
       .map((playerId) => state.players[playerId])
       .filter(Boolean)
-      .map((player) => ({
-        id: player.id,
-        name: player.name,
-        connected: player.connected,
-        isBot: Boolean(player.isBot),
-        role: player.role,
-        pairId: player.pairId,
-        pairNumber: state.round?.pairs.find((pair) => pair.id === player.pairId)?.number || null
-      }));
+      .map((player) => {
+        const participant = marketParticipantByPlayer(state.round, player.id);
+        return {
+          id: player.id,
+          name: player.name,
+          connected: player.connected,
+          isBot: Boolean(player.isBot),
+          role: player.role,
+          pairId: player.pairId,
+          pairNumber: state.round?.pairs.find((pair) => pair.id === player.pairId)?.number || null,
+          marketValue: participant?.value ?? null,
+          marketStatus: participant?.status || null,
+          marketOfferId: participant?.activeOfferId || null,
+          marketDealId: participant?.dealId || null
+        };
+      });
   }
 
   function basePublicState() {
@@ -1552,10 +2138,14 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
 
   function publicStateForTeacher() {
     const scenario = activeScenario();
+    const market = summarizeMarket(state.round, state.players);
     return {
       ...basePublicState(),
       players: publicPlayers(),
-      pairs: state.round?.pairs.map((pair) => summarizePair(pair, state.players, state.settings)) || [],
+      pairs: state.round?.market
+        ? (state.round.deals || []).map((deal) => marketDealAsPair(deal, state.players))
+        : state.round?.pairs.map((pair) => summarizePair(pair, state.players, state.settings)) || [],
+      market,
       round: state.round
         ? {
             number: state.round.number,
@@ -1570,9 +2160,13 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
   }
 
   function publicStateForDashboard() {
+    const market = summarizeMarket(state.round, state.players);
     return {
       ...basePublicState(),
-      pairs: state.round?.pairs.map((pair) => summarizePair(pair, state.players, state.settings)) || [],
+      pairs: state.round?.market
+        ? (state.round.deals || []).map((deal) => marketDealAsPair(deal, state.players))
+        : state.round?.pairs.map((pair) => summarizePair(pair, state.players, state.settings)) || [],
+      market,
       round: state.round
         ? {
             number: state.round.number,
@@ -1627,6 +2221,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     const pair = getPairByPlayer(state.round, playerId);
     const partnerId = getPartnerId(pair, playerId);
     const partner = partnerId ? state.players[partnerId] : null;
+    const market = publicMarketForPlayer(state.round, playerId, state.players);
 
     return {
       ...basePublicState(),
@@ -1653,7 +2248,8 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
             lastBadges: publicLastBadges(player)
           }
         : null,
-      pair: publicPairForPlayer(pair, playerId),
+      pair: state.round?.market ? null : publicPairForPlayer(pair, playerId),
+      market,
       round: state.round
         ? {
             number: state.round.number,
@@ -1665,6 +2261,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
 
   return {
     acceptOffer,
+    acceptMarketOffer,
     addOrReconnectPlayer,
     finishRound,
     logContext,
@@ -1674,6 +2271,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     publicStateForDashboard,
     publicStateForPlayer,
     publicStateForTeacher,
+    postMarketOffer,
     rejectOffer,
     reloadSettingsFromFile,
     removePlayers,

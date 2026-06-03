@@ -576,6 +576,108 @@ test('bot controller seeds 10 buy/sell pairs for simulation', () => {
   assert.equal(teacherState.pairs.every((pair) => pair.buyer.isBot && pair.seller.isBot), true);
 });
 
+test('digital market starts a shared bid ask board with private values', () => {
+  const game = createBuyAndSellGame();
+  assert.equal(game.selectScenario('digital-market').ok, true);
+  const players = ['Аня', 'Борис', 'Вера', 'Глеб'].map((name) => (
+    game.addOrReconnectPlayer({ name }).player
+  ));
+
+  assert.equal(game.start().ok, true);
+  const teacherState = game.publicStateForTeacher();
+  const firstPlayerState = game.publicStateForPlayer(players[0].id);
+
+  assert.equal(teacherState.scenario.market, true);
+  assert.equal(teacherState.pairs.length, 0);
+  assert.equal(teacherState.market.participants.length, 4);
+  assert.equal(teacherState.market.maxDeals, 2);
+  assert.equal(teacherState.market.participants.filter((item) => item.role === 'buyer').length, 2);
+  assert.equal(teacherState.market.participants.filter((item) => item.role === 'seller').length, 2);
+  assert.equal(firstPlayerState.pair, null);
+  assert.equal(firstPlayerState.market.participant.role, 'buyer');
+  assert.equal(firstPlayerState.market.participant.value, 10);
+  assert.equal(firstPlayerState.market.offerRange.max, 10);
+});
+
+test('digital market offer can be accepted into one public deal', () => {
+  const game = createBuyAndSellGame();
+  assert.equal(game.selectScenario('digital-market').ok, true);
+  const buyer = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
+  assert.equal(game.start().ok, true);
+
+  const offer = game.postMarketOffer(buyer.id, 8);
+  assert.equal(offer.ok, true);
+  const sellerState = game.publicStateForPlayer(seller.id);
+  assert.equal(sellerState.market.availableOffers[0].canAccept, true);
+  assert.equal(sellerState.market.availableOffers[0].price, 8);
+
+  const accepted = game.acceptMarketOffer(seller.id, offer.offer.id);
+  assert.equal(accepted.ok, true);
+  assert.equal(accepted.deal.price, 8);
+  assert.equal(accepted.deal.buyerBenefit, 2);
+  assert.equal(accepted.deal.sellerBenefit, 4);
+
+  const teacherState = game.publicStateForTeacher();
+  assert.equal(teacherState.phase, 'result');
+  assert.equal(teacherState.round.result.completedPairs, 1);
+  assert.equal(teacherState.round.result.market.completedDeals, 1);
+  assert.equal(game.publicStateForPlayer(buyer.id).me.lastResult.benefit, 2);
+  assert.equal(game.publicStateForPlayer(seller.id).me.lastResult.benefit, 4);
+});
+
+test('digital market blocks accepting an infeasible bid', () => {
+  const game = createBuyAndSellGame();
+  assert.equal(game.selectScenario('digital-market').ok, true);
+  const buyer = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
+  assert.equal(game.start().ok, true);
+
+  const offer = game.postMarketOffer(buyer.id, 3);
+  assert.equal(offer.ok, true);
+  const blocked = game.acceptMarketOffer(seller.id, offer.offer.id);
+
+  assert.match(blocked.error, /минимума Seller/);
+  const teacherState = game.publicStateForTeacher();
+  assert.equal(teacherState.phase, 'decision');
+  assert.equal(teacherState.market.completedDeals, 0);
+  assert.equal(teacherState.market.bids.length, 1);
+});
+
+test('enabled bots can trade digital market to a classroom-sized result', () => {
+  const game = createBuyAndSellGame();
+  const timers = createQueuedTimers();
+  let bots;
+  bots = createBuyAndSellBotController({
+    game,
+    random: () => 0.5,
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+    settings: {
+      acceptProbability: 1,
+      minActionDelayMs: 0,
+      maxActionDelayMs: 0
+    },
+    onStateChange: () => bots.handleStateChanged()
+  });
+
+  assert.equal(game.selectScenario('digital-market').ok, true);
+  assert.equal(bots.addBots({ pairs: 10 }).ok, true);
+  assert.equal(game.start().ok, true);
+  bots.setEnabled(true);
+  bots.handleStateChanged();
+  timers.runAll(500);
+  if (game.publicStateForTeacher().phase === 'decision') {
+    assert.equal(game.finishRound('teacher').ok, true);
+  }
+
+  const teacherState = game.publicStateForTeacher();
+  assert.equal(teacherState.phase, 'result');
+  assert.ok(teacherState.round.result.completedPairs >= 6);
+  assert.ok(teacherState.round.result.averagePrice >= 6);
+  assert.ok(teacherState.round.result.averagePrice <= 9);
+});
+
 test('enabled bots randomly offer prices and settle all bot pairs', () => {
   const game = createBuyAndSellGame();
   const timers = createQueuedTimers();
