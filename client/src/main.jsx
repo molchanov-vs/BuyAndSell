@@ -193,6 +193,7 @@ function offerAcceptanceForRole(pair, role, price) {
 function roleLabel(role) {
   if (role === 'buyer') return 'Buyer';
   if (role === 'seller') return 'Seller';
+  if (role === 'open') return 'Любой';
   if (role === 'observer') return 'Без пары';
   return 'Игрок';
 }
@@ -673,14 +674,44 @@ function DealScreen({ state, error }) {
   const ownOffer = currentOffer && currentOffer.proposerId === me.playerId;
   const isFinished = pair.status === 'deal' || pair.status === 'no_deal';
   const isPaused = state.isPaused;
+  const isOpenFirst = pair.firstMoverRole === 'open' && !pair.firstMoverId;
   const isFirstMover = pair.firstMoverId === me.playerId;
+  const offerActionsCount = pair.offerActionsCount ?? pair.offersCount ?? 0;
+  const maxOffers = pair.maxOffers ?? 1;
+  const canCounterOffer = Boolean(incomingOffer && offerActionsCount < maxOffers && !isFinished && !isPaused);
+  const counterOfferChanged = Boolean(canCounterOffer && currentOffer && normalizedPrice !== currentOffer.price);
+  const canFirstOffer = Boolean(!currentOffer && !isFinished && !isPaused && (isOpenFirst || isFirstMover));
+  const canEditPrice = canFirstOffer || canCounterOffer;
+  const canSubmitOffer = canFirstOffer || (canCounterOffer && counterOfferChanged);
   const firstMoverLabel = roleLabel(pair.firstMoverRole);
-  const orderLabel = isFirstMover ? 'Первый ход' : 'Ответ';
-  const orderNote = isFirstMover
-    ? 'Ты первым называешь цену.'
-    : `Первым цену называет ${firstMoverLabel}.`;
-  const canSubmitOffer = isFirstMover && !currentOffer && !isFinished && !isPaused;
-  const priceControlsDisabled = !canSubmitOffer;
+  const orderLabel = isOpenFirst
+    ? 'Открытый ход'
+    : canCounterOffer
+      ? 'Ответ'
+      : incomingOffer
+        ? 'Финальный ответ'
+        : isFirstMover
+          ? 'Первый ход'
+          : 'Ответ';
+  const orderNote = isOpenFirst
+    ? 'Любой в паре может первым назвать цену.'
+    : canCounterOffer
+      ? 'Можно принять или предложить другую цену.'
+      : incomingOffer
+        ? 'После отказа сделки не будет.'
+        : isFirstMover
+          ? 'Ты первым называешь цену.'
+          : `Первым цену называет ${firstMoverLabel}.`;
+  const priceControlsDisabled = !canEditPrice;
+  const offerButtonLabel = canCounterOffer
+    ? 'Предложить другую цену'
+    : canFirstOffer
+      ? 'Отправить цену'
+      : ownOffer
+        ? (currentOffer.stage === 'counter_offer' ? 'Встречная цена отправлена' : 'Цена отправлена')
+        : isOpenFirst
+          ? 'Любой может начать'
+          : `Ждем ${firstMoverLabel}`;
 
   function submitOffer() {
     if (!canSubmitOffer) return;
@@ -752,7 +783,7 @@ function DealScreen({ state, error }) {
 
             <div className="dealActions">
               <button className={canSubmitOffer ? 'primary big' : 'ghost big'} disabled={!canSubmitOffer} onClick={submitOffer}>
-                {isFirstMover ? (currentOffer ? 'Цена отправлена' : 'Отправить цену') : `Ждем ${firstMoverLabel}`}
+                {offerButtonLabel}
               </button>
             </div>
 
@@ -770,13 +801,16 @@ function DealScreen({ state, error }) {
                 pair={pair}
                 role={me.role}
                 disabled={isPaused}
+                canCounterOffer={canCounterOffer}
+                counterOfferChanged={counterOfferChanged}
                 onAccept={() => socket.emit('accept_offer')}
                 onReject={() => socket.emit('reject_offer')}
+                onCounterOffer={submitOffer}
               />
             ) : ownOffer ? (
               <PendingOffer offer={currentOffer} pair={pair} />
             ) : (
-              <EmptyOffer role={me.role} isFirstMover={isFirstMover} firstMoverRole={pair.firstMoverRole} />
+              <EmptyOffer role={me.role} isFirstMover={isFirstMover || isOpenFirst} isOpenFirst={isOpenFirst} firstMoverRole={pair.firstMoverRole} />
             )}
             {error && <p className="error">{error}</p>}
           </section>
@@ -1061,21 +1095,42 @@ function BadgeAwardPlaceholders({ badges = [], visible }) {
   );
 }
 
-function IncomingOffer({ offer, pair, role, disabled = false, onAccept, onReject }) {
+function IncomingOffer({
+  offer,
+  pair,
+  role,
+  disabled = false,
+  canCounterOffer = false,
+  counterOfferChanged = false,
+  onAccept,
+  onReject,
+  onCounterOffer
+}) {
   const deal = dealMath(pair, offer.price);
   const privatePreview = pair.openData === false ? privateProfitPreview(pair, role, offer.price) : null;
   const acceptance = offerAcceptanceForRole(pair, role, offer.price);
 
   return (
     <div className="stack">
-      <p className="eyebrow">Предложение партнера</p>
+      <p className="eyebrow">{offer.stage === 'counter_offer' ? 'Встречное предложение' : 'Предложение партнера'}</p>
       <h2>{offer.price} монет</h2>
       {pair.openData === false ? <PrivateProfitPreview preview={privatePreview} /> : <BenefitBar deal={deal} />}
       {!acceptance.canAccept && <p className="error">{acceptance.message}</p>}
       <div className="twoButtons">
         <button className="success" disabled={disabled || !acceptance.canAccept} onClick={onAccept}>Принять</button>
-        <button className="danger" disabled={disabled} onClick={onReject}>Отклонить</button>
+        {canCounterOffer ? (
+          <button className="primary" disabled={disabled || !counterOfferChanged} onClick={onCounterOffer}>Предложить другую цену</button>
+        ) : (
+          <button className="danger" disabled={disabled} onClick={onReject}>Отклонить</button>
+        )}
       </div>
+      {canCounterOffer && (
+        <p className="muted">
+          {counterOfferChanged
+            ? 'Можно отправить встречную цену.'
+            : 'Подвинь бегунок или измени число, чтобы отправить другую цену.'}
+        </p>
+      )}
     </div>
   );
 }
@@ -1085,27 +1140,29 @@ function PendingOffer({ offer, pair }) {
 
   return (
     <div className="stack">
-      <p className="eyebrow">Цена отправлена</p>
+      <p className="eyebrow">{offer.stage === 'counter_offer' ? 'Встречная цена отправлена' : 'Цена отправлена'}</p>
       <h2>{offer.price} монет</h2>
       {pair.openData === false ? (
         <p className="muted">Партнер видит только свое приватное значение и решает, подходит ли цена.</p>
       ) : (
         <BenefitBar deal={deal} />
       )}
-      <p className="muted">Ждем ответ партнера.</p>
+      <p className="muted">{offer.stage === 'counter_offer' ? 'Ждем финальный ответ партнера.' : 'Ждем ответ партнера.'}</p>
     </div>
   );
 }
 
-function EmptyOffer({ role, isFirstMover, firstMoverRole }) {
+function EmptyOffer({ role, isFirstMover, isOpenFirst = false, firstMoverRole }) {
   return (
     <div className="stack">
-      <p className="eyebrow">{isFirstMover ? 'Первый ход' : 'Ответ'}</p>
+      <p className="eyebrow">{isOpenFirst ? 'Открытый ход' : isFirstMover ? 'Первый ход' : 'Ответ'}</p>
       <h2>{isFirstMover ? 'Выбери цену' : `Ждем цену от ${roleLabel(firstMoverRole)}`}</h2>
       <p className="muted">
-        {isFirstMover
+        {isOpenFirst
+          ? 'Можно начать диалог первым или дождаться цены партнера.'
+          : isFirstMover
           ? (role === 'buyer' ? 'Ниже цена - больше выгода Buyer.' : 'Выше цена - больше выгода Seller.')
-          : 'После предложения можно принять или отклонить.'}
+          : 'После предложения можно будет ответить.'}
       </p>
     </div>
   );

@@ -195,8 +195,7 @@ function wasSavedNegotiation(pair) {
   if (!Array.isArray(pair.offers)) return (pair.offersCount || 0) > 2;
   const offers = pair.offers || [];
   const offerActions = offers.filter((offer) => offer.action === 'offer');
-  const hadFailedAction = offers.some((offer) => ['rejected', 'blocked'].includes(offer.action));
-  return offerActions.length > 1 && hadFailedAction;
+  return offerActions.length > 1;
 }
 
 function samePairMembers(left, right) {
@@ -256,7 +255,7 @@ function createBadgeEvent({ badgeId, player, pair, scenario, roleContext, trigge
     dealSuccess: Boolean(pair.deal),
     dealPrice: pair.deal?.price ?? null,
     firstOfferPrice: pair.firstOffer?.price ?? null,
-    counterOfferPrice: null,
+    counterOfferPrice: pair.counterOffer?.price ?? null,
     playerSurplus: roleContext.benefit ?? null,
     partnerSurplus: roleContext.partnerBenefit ?? null,
     totalSurplus: pair.totalSurplus ?? null,

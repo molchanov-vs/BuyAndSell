@@ -208,9 +208,16 @@ export function createBuyAndSellBotController({
     return publicState();
   }
 
-  function chooseOfferPrice(pair, state) {
+  function roleForPlayer(pair, playerId) {
+    if (pair.buyer?.id === playerId) return 'buyer';
+    if (pair.seller?.id === playerId) return 'seller';
+    return pair.turnRole;
+  }
+
+  function chooseOfferPrice(pair, state, playerId = pair.turnPlayerId) {
+    const role = roleForPlayer(pair, playerId);
     if (state.scenario?.openData === false) {
-      if (pair.turnRole === 'buyer') {
+      if (role === 'buyer') {
         return randomInteger(state.settings.sellerMin, pair.buyerMax, random);
       }
       return randomInteger(pair.sellerMin, Math.max(pair.sellerMin, state.settings.buyerMax), random);
@@ -218,23 +225,32 @@ export function createBuyAndSellBotController({
     return randomInteger(pair.sellerMin, pair.buyerMax, random);
   }
 
-  function runOffer(pairId, roundNumber) {
+  function openFirstBotPlayerId(pair, state) {
+    if (pair.turnRole !== 'open') return pair.turnPlayerId;
+    const candidates = [pair.buyer?.id, pair.seller?.id].filter((playerId) => isBotPlayer(playerId, state));
+    if (!candidates.length) return null;
+    return candidates[Math.floor(random() * candidates.length)] || candidates[0];
+  }
+
+  function runOffer(pairId, roundNumber, requestedPlayerId = null) {
     const state = currentState();
     if (state.phase !== PHASES.DECISION || state.isPaused || state.roundNumber !== roundNumber) return;
 
     const pair = state.pairs.find((item) => item.id === pairId);
-    if (!pair || pair.currentOffer || pair.status !== 'waiting_offer' || !isBotPlayer(pair.turnPlayerId, state)) return;
+    const playerId = requestedPlayerId || pair?.turnPlayerId;
+    if (!pair || pair.currentOffer || pair.status !== 'waiting_offer' || !isBotPlayer(playerId, state)) return;
+    if (pair.turnPlayerId && pair.turnPlayerId !== playerId) return;
 
-    const price = chooseOfferPrice(pair, state);
-    const result = game.submitOffer(pair.turnPlayerId, price);
+    const price = chooseOfferPrice(pair, state, playerId);
+    const result = game.submitOffer(playerId, price);
     recordAction({
       event: 'bot_offer_price',
       type: 'offer',
       roundNumber,
       pairId,
       pairNumber: pair.number,
-      playerId: pair.turnPlayerId,
-      playerName: playerName(state.players, pair.turnPlayerId),
+      playerId,
+      playerName: playerName(state.players, playerId),
       price
     }, result);
     onStateChange();
@@ -249,12 +265,15 @@ export function createBuyAndSellBotController({
     if (!pair || !offer || offer.id !== offerId || !isBotPlayer(offer.responderId, state)) return;
 
     const canAccept = pair.dealPossible !== false;
+    const canCounterOffer = (pair.offerActionsCount || 0) < (pair.maxOffers || 1);
     const accepted = canAccept && random() < botSettings.acceptProbability;
     const result = accepted
       ? game.acceptOffer(offer.responderId)
-      : game.rejectOffer(offer.responderId);
+      : canCounterOffer
+        ? game.submitOffer(offer.responderId, chooseOfferPrice(pair, state, offer.responderId))
+        : game.rejectOffer(offer.responderId);
     recordAction({
-      event: accepted ? 'bot_offer_accepted' : 'bot_offer_rejected',
+      event: accepted ? 'bot_offer_accepted' : canCounterOffer ? 'bot_counter_offer' : 'bot_offer_rejected',
       type: 'response',
       roundNumber,
       pairId,
@@ -294,11 +313,12 @@ export function createBuyAndSellBotController({
 
     if (state.phase === PHASES.DECISION && !state.isPaused) {
       for (const pair of state.pairs || []) {
-        if (pair.status === 'waiting_offer' && !pair.currentOffer && isBotPlayer(pair.turnPlayerId, state)) {
+        const turnPlayerId = pair.turnPlayerId || openFirstBotPlayerId(pair, state);
+        if (pair.status === 'waiting_offer' && !pair.currentOffer && isBotPlayer(turnPlayerId, state)) {
           scheduleAction(
-            `offer:${state.roundNumber}:${pair.id}`,
+            `offer:${state.roundNumber}:${pair.id}:${turnPlayerId}`,
             actionDelay(botSettings, random),
-            () => runOffer(pair.id, state.roundNumber)
+            () => runOffer(pair.id, state.roundNumber, turnPlayerId)
           );
         }
 

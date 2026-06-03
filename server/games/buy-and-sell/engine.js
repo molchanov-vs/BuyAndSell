@@ -13,13 +13,15 @@ import {
 const require = createRequire(import.meta.url);
 const scenarioConfigs = {
   'scenario-1': require('../../../data/level-1.json'),
-  'scenario-2': require('../../../data/level-2.json')
+  'scenario-2': require('../../../data/level-2.json'),
+  'scenario-3': require('../../../data/level-3.json')
 };
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const settingsConfigPaths = {
   'scenario-1': path.resolve(__dirname, '../../../data/level-1-settings.json'),
-  'scenario-2': path.resolve(__dirname, '../../../data/level-2-settings.json')
+  'scenario-2': path.resolve(__dirname, '../../../data/level-2-settings.json'),
+  'scenario-3': path.resolve(__dirname, '../../../data/level-3-settings.json')
 };
 
 const PHASES = {
@@ -72,6 +74,18 @@ const SCENARIOS = {
     gameId: 'buy-and-sell-scenario-2',
     title: 'Сценарий 2. Закрытые данные: одно предложение',
     shortTitle: 'Закрытые данные',
+    training: false,
+    openData: false,
+    scoring: 'profit',
+    firstMoverMode: 'alternating',
+    valueMode: 'private_random',
+    teacherHints: []
+  },
+  'scenario-3': {
+    key: 'scenario-3',
+    gameId: 'buy-and-sell-scenario-3',
+    title: 'Сценарий 3. Закрытые данные: короткий диалог',
+    shortTitle: 'Короткий диалог',
     training: false,
     openData: false,
     scoring: 'profit',
@@ -348,6 +362,27 @@ function getRolePlayerId(pair, role) {
   return null;
 }
 
+function getPlayerRole(pair, playerId) {
+  if (!pair) return null;
+  if (pair.buyerId === playerId) return 'buyer';
+  if (pair.sellerId === playerId) return 'seller';
+  return null;
+}
+
+function oppositeRole(role) {
+  if (role === 'buyer') return 'seller';
+  if (role === 'seller') return 'buyer';
+  return null;
+}
+
+function offerActionsForPair(pair) {
+  return (pair?.offers || []).filter((offer) => offer.action === 'offer');
+}
+
+function maxOffersForScenario(scenario) {
+  return clampNumber(scenario.maxOffers ?? 1, 1, 4);
+}
+
 function randomInteger(min, max, random) {
   const low = Math.ceil(min);
   const high = Math.floor(max);
@@ -356,6 +391,7 @@ function randomInteger(min, max, random) {
 }
 
 function firstMoverRoleForScenario(scenario, roundNumber, random) {
+  if (scenario.firstMoverMode === 'open') return 'open';
   if (scenario.firstMoverMode === 'buyer') return 'buyer';
   if (scenario.firstMoverMode === 'seller') return 'seller';
   if (roundNumber === 1) return 'buyer';
@@ -428,9 +464,17 @@ function getTurnState(pair) {
 
   if (pair.currentOffer) {
     return {
-      turn: 'response',
-      turnRole: pair.responderRole,
-      turnPlayerId: pair.responderId
+      turn: pair.currentOffer.stage === 'counter_offer' ? 'final_response' : 'response',
+      turnRole: pair.currentOffer.responderRole || getPlayerRole(pair, pair.currentOffer.responderId),
+      turnPlayerId: pair.currentOffer.responderId
+    };
+  }
+
+  if (pair.firstMoverRole === 'open' && !pair.firstMoverId) {
+    return {
+      turn: 'first_offer',
+      turnRole: 'open',
+      turnPlayerId: null
     };
   }
 
@@ -465,6 +509,10 @@ function publicOffer(offer, players) {
     proposerName: players[offer.proposerId]?.name || 'Игрок',
     responderId: offer.responderId,
     responderName: players[offer.responderId]?.name || 'Партнер',
+    responderRole: offer.responderRole || null,
+    proposerRole: offer.proposerRole || null,
+    stage: offer.stage || 'first_offer',
+    sequence: offer.sequence || 1,
     createdAt: offer.createdAt
   };
 }
@@ -478,6 +526,10 @@ function publicOfferSummary(offer, players) {
     proposerName: players[offer.proposerId]?.name || 'Игрок',
     responderId: offer.responderId,
     responderName: players[offer.responderId]?.name || 'Партнер',
+    responderRole: offer.responderRole || null,
+    proposerRole: offer.proposerRole || null,
+    stage: offer.stage || 'first_offer',
+    sequence: offer.sequence || 1,
     action: offer.action,
     acceptedBy: offer.acceptedBy || null,
     rejectedBy: offer.rejectedBy || null,
@@ -497,7 +549,9 @@ function summarizePair(pair, players, settings) {
   const deal = pair.deal ? computeDeal(pair, pair.deal.price) : null;
   const turnState = getTurnState(pair);
   const offerSummaries = pair.offers.map((offer) => publicOfferSummary(offer, players)).filter(Boolean);
+  const offerActions = offerSummaries.filter((offer) => offer.action === 'offer');
   const firstOffer = offerSummaries.find((offer) => offer.action === 'offer') || null;
+  const counterOffer = offerActions[1] || null;
   const lastOffer = offerSummaries[offerSummaries.length - 1] || null;
   const offerForFeasibility = pair.currentOffer || firstOffer || pair.deal;
   const feasibility = offerForFeasibility
@@ -522,8 +576,12 @@ function summarizePair(pair, players, settings) {
     totalSurplus: pair.totalSurplus,
     currentOffer: publicOffer(pair.currentOffer, players),
     firstOffer,
+    counterOffer,
     lastOffer,
     offersCount: pair.offers.length,
+    offerActionsCount: offerActions.length,
+    counterOffersCount: Math.max(0, offerActions.length - 1),
+    maxOffers: pair.maxOffers || 1,
     dealPossible: feasibility?.dealPossible ?? null,
     buyerSurplusIfAccepted: feasibility?.buyerSurplusIfAccepted ?? null,
     sellerSurplusIfAccepted: feasibility?.sellerSurplusIfAccepted ?? null,
@@ -576,7 +634,7 @@ function createRoundFromPlayers(players, playerOrder, roundNumber, settings, now
     buyer.pairId = pairId;
     seller.pairId = pairId;
     const firstMoverRole = firstMoverRoleForScenario(scenario, roundNumber, random);
-    const responderRole = firstMoverRole === 'buyer' ? 'seller' : 'buyer';
+    const responderRole = firstMoverRole === 'open' ? null : oppositeRole(firstMoverRole);
     const pairValues = createPairValues(settings, scenario, random);
 
     pairs.push({
@@ -588,6 +646,7 @@ function createRoundFromPlayers(players, playerOrder, roundNumber, settings, now
       firstMoverId: getRolePlayerId({ buyerId: buyer.id, sellerId: seller.id }, firstMoverRole),
       responderRole,
       responderId: getRolePlayerId({ buyerId: buyer.id, sellerId: seller.id }, responderRole),
+      maxOffers: maxOffersForScenario(scenario),
       buyerMax: pairValues.buyerMax,
       sellerMin: pairValues.sellerMin,
       totalSurplus: pairValues.buyerMax - pairValues.sellerMin,
@@ -631,6 +690,9 @@ function buildRoundResult(round, players, settings, reason) {
     'above_buyer_maximum',
     'impossible_timeout'
   ].includes(pair.noDealReason)).length;
+  const counterOffers = pairs.reduce((sum, pair) => sum + (pair.counterOffersCount || 0), 0);
+  const dealsAfterFirstOffer = pairs.filter((pair) => pair.deal && (pair.offerActionsCount || 0) <= 1).length;
+  const dealsAfterCounterOffer = pairs.filter((pair) => pair.deal && (pair.offerActionsCount || 0) > 1).length;
 
   return {
     roundNumber: round.number,
@@ -642,6 +704,9 @@ function buildRoundResult(round, players, settings, reason) {
     averageSellerBenefit,
     possibleButRejected,
     impossibleOffers,
+    counterOffers,
+    dealsAfterFirstOffer,
+    dealsAfterCounterOffer,
     pairs
   };
 }
@@ -900,21 +965,57 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
 
     const partnerId = getPartnerId(pair, playerId);
     if (!partnerId) return { error: 'У вас пока нет пары.' };
-    if (pair.currentOffer) {
-      return { error: 'Цена уже отправлена. Партнер должен принять или отклонить.' };
+
+    const offerActions = offerActionsForPair(pair);
+    const maxOffers = pair.maxOffers || maxOffersForScenario(scenario);
+    const role = getPlayerRole(pair, playerId);
+    const isFirstOffer = !pair.currentOffer && offerActions.length === 0;
+    const isCounterOffer = Boolean(
+      pair.currentOffer
+      && pair.currentOffer.responderId === playerId
+      && offerActions.length < maxOffers
+    );
+
+    if (!isFirstOffer && !isCounterOffer) {
+      if (pair.currentOffer?.proposerId === playerId) {
+        return { error: 'Цена уже отправлена. Партнер должен ответить.' };
+      }
+      if (pair.currentOffer && offerActions.length >= maxOffers) {
+        return { error: 'После встречного предложения можно только принять или отклонить.' };
+      }
+      return { error: 'Сейчас не ваш ход предлагать цену.' };
     }
-    if (pair.firstMoverId !== playerId) {
+
+    if (isFirstOffer && pair.firstMoverRole !== 'open' && pair.firstMoverId !== playerId) {
       return { error: `Первую цену в этом раунде предлагает ${pair.firstMoverRole === 'buyer' ? 'Buyer' : 'Seller'}.` };
+    }
+
+    if (isFirstOffer && pair.firstMoverRole === 'open') {
+      pair.firstMoverRole = role;
+      pair.firstMoverId = playerId;
+      pair.responderRole = oppositeRole(role);
+      pair.responderId = partnerId;
+    }
+
+    const sequence = offerActions.length + 1;
+    if (isCounterOffer && normalizedPrice === pair.currentOffer.price) {
+      return { error: 'Встречная цена должна отличаться от предложения партнера.' };
     }
 
     const offer = {
       id: crypto.randomUUID(),
       price: normalizedPrice,
       proposerId: playerId,
+      proposerRole: role,
       responderId: partnerId,
+      responderRole: oppositeRole(role),
+      stage: sequence === 1 ? 'first_offer' : 'counter_offer',
+      sequence,
       createdAt: now()
     };
     pair.currentOffer = offer;
+    pair.responderRole = offer.responderRole;
+    pair.responderId = offer.responderId;
     pair.offers.push({ ...offer, action: 'offer' });
     pair.status = 'offer_pending';
 
@@ -981,11 +1082,17 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
 
   function rejectOffer(playerId) {
     const pair = getPairByPlayer(state.round, playerId);
+    const scenario = activeScenario();
     if (state.phase !== PHASES.DECISION || state.isPaused || !pair || !pair.currentOffer) {
       return { error: 'Сейчас нечего отклонять.' };
     }
     if (pair.currentOffer.proposerId === playerId) {
       return { error: 'Свое предложение принимает или отклоняет партнер.' };
+    }
+
+    const offerActions = offerActionsForPair(pair);
+    if ((pair.maxOffers || maxOffersForScenario(scenario)) > offerActions.length) {
+      return { error: 'На первом ответе можно принять или предложить другую цену.' };
     }
 
     const feasibility = offerFeasibility(pair, pair.currentOffer.price);
@@ -998,7 +1105,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     });
     pair.currentOffer = null;
     pair.status = 'no_deal';
-    pair.noDealReason = activeScenario().openData ? 'rejected' : feasibility.rejectType;
+    pair.noDealReason = scenario.openData ? 'rejected' : feasibility.rejectType;
     pair.rejectType = feasibility.rejectType;
 
     if (allPairsSettled(state.round)) {

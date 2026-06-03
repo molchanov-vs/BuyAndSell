@@ -356,6 +356,85 @@ test('scenario 2 awards good first offer badge to accepted proposer', () => {
   assert.equal(buyerState.me.badgeHistory.some((badge) => badge.id === 'valid_offer'), true);
 });
 
+test('scenario 3 alternates first mover role and accepts after one counter offer', () => {
+  const game = createBuyAndSellGame({ random: () => 0 });
+  assert.equal(game.selectScenario('scenario-3').ok, true);
+  game.updateSettings({ buyerMax: 100, sellerMin: 60 });
+  const buyer = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
+
+  assert.equal(game.start().ok, true);
+  let teacherState = game.publicStateForTeacher();
+  let pair = teacherState.pairs[0];
+  assert.equal(pair.firstMoverRole, 'buyer');
+  assert.equal(pair.firstMoverId, buyer.id);
+  assert.equal(pair.turnRole, 'buyer');
+  assert.equal(pair.turnPlayerId, buyer.id);
+  assert.match(game.submitOffer(seller.id, pair.sellerMin).error, /Первую цену/);
+
+  assert.equal(game.submitOffer(buyer.id, pair.sellerMin).ok, true);
+  teacherState = game.publicStateForTeacher();
+  pair = teacherState.pairs[0];
+  assert.equal(pair.currentOffer.stage, 'first_offer');
+  assert.equal(pair.turn, 'response');
+  assert.equal(pair.turnPlayerId, seller.id);
+
+  assert.match(game.rejectOffer(seller.id).error, /принять или предложить/);
+  const counterPrice = pair.sellerMin + 5;
+  assert.match(game.submitOffer(seller.id, pair.sellerMin).error, /должна отличаться/);
+  assert.equal(game.submitOffer(seller.id, counterPrice).ok, true);
+
+  teacherState = game.publicStateForTeacher();
+  pair = teacherState.pairs[0];
+  assert.equal(pair.currentOffer.stage, 'counter_offer');
+  assert.equal(pair.offerActionsCount, 2);
+  assert.equal(pair.counterOffersCount, 1);
+  assert.equal(pair.turn, 'final_response');
+  assert.equal(pair.turnPlayerId, buyer.id);
+
+  const accepted = game.acceptOffer(buyer.id);
+  assert.equal(accepted.ok, true);
+  assert.equal(accepted.deal.price, counterPrice);
+
+  teacherState = game.publicStateForTeacher();
+  assert.equal(teacherState.phase, 'result');
+  assert.equal(teacherState.round.result.counterOffers, 1);
+  assert.equal(teacherState.round.result.dealsAfterFirstOffer, 0);
+  assert.equal(teacherState.round.result.dealsAfterCounterOffer, 1);
+
+  const buyerState = game.publicStateForPlayer(buyer.id);
+  const sellerState = game.publicStateForPlayer(seller.id);
+  assert.equal(buyerState.me.badgeHistory.some((badge) => badge.id === 'saved_negotiation'), true);
+  assert.equal(sellerState.me.badgeHistory.some((badge) => badge.id === 'saved_negotiation'), true);
+
+  assert.equal(game.nextRound().ok, true);
+  teacherState = game.publicStateForTeacher();
+  assert.equal(teacherState.pairs[0].firstMoverRole, 'seller');
+});
+
+test('scenario 3 final rejection is available only after a counter offer', () => {
+  const game = createBuyAndSellGame({ random: () => 0 });
+  assert.equal(game.selectScenario('scenario-3').ok, true);
+  game.updateSettings({ buyerMax: 100, sellerMin: 60 });
+  const buyer = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
+
+  assert.equal(game.start().ok, true);
+  let pair = game.publicStateForTeacher().pairs[0];
+  assert.equal(game.submitOffer(buyer.id, pair.sellerMin).ok, true);
+  assert.match(game.rejectOffer(seller.id).error, /принять или предложить/);
+
+  pair = game.publicStateForTeacher().pairs[0];
+  assert.equal(game.submitOffer(seller.id, pair.sellerMin + 5).ok, true);
+  const rejected = game.rejectOffer(buyer.id);
+
+  assert.equal(rejected.ok, true);
+  const teacherState = game.publicStateForTeacher();
+  assert.equal(teacherState.phase, 'result');
+  assert.equal(teacherState.pairs[0].status, 'no_deal');
+  assert.equal(teacherState.pairs[0].noDealReason, 'possible_but_rejected');
+});
+
 test('bot controller seeds 10 buy/sell pairs for simulation', () => {
   const game = createBuyAndSellGame();
   const bots = createBuyAndSellBotController({ game });
