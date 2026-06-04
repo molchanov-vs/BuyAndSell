@@ -1,0 +1,21 @@
+{
+  "title": "Product Vote and Price Pulse",
+  "minSelections": 2,
+  "maxSelections": 3,
+  "sellerReferenceCost": 50,
+  "sellerPriceMin": 50,
+  "sellerPriceMax": 100,
+  "buyerReferenceBudget": 100,
+  "buyerPriceMin": 50,
+  "buyerPriceMax": 100,
+  "defaultProductId": "ice-cream",
+  "products": [
+    { "id": "ice-cream", "label": "мороженое" },
+    { "id": "carrot", "label": "морковка" },
+    { "id": "candy", "label": "конфета" },
+    { "id": "lemonade", "label": "лимонад" },
+    { "id": "stickers", "label": "стикеры" },
+    { "id": "rare-card", "label": "редкая игровая карточка" },
+    { "id": "ride-ticket", "label": "билет на аттракцион" }
+  ]
+}

@@ -19,6 +19,7 @@ const scenarioConfigs = {
   'digital-market': require('../../../data/digital-market.json')
 };
 const marketPulseConfig = require('../../../data/market-association-pulse.json');
+const productPulseConfig = require('../../../data/product-vote-price-pulse.json');
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const settingsConfigPaths = {
@@ -73,6 +74,17 @@ const MARKET_PULSE_CUSTOM_STATUSES = new Set([
 ]);
 
 const MARKET_PULSE_PUBLIC_CUSTOM_STATUSES = new Set(['approved', 'normalized']);
+
+const PRODUCT_PULSE_STEPS = {
+  PRODUCT_VOTE: 'product_vote',
+  SELLER_PRICE: 'seller_price',
+  BUYER_PRICE: 'buyer_price'
+};
+
+const PRODUCT_PULSE_DASHBOARD_VIEWS = {
+  PRODUCT_VOTE: 'product_vote',
+  PRICE_COMPARISON: 'price_comparison'
+};
 
 const DEFAULT_SCENARIO_KEY = 'scenario-1';
 
@@ -349,6 +361,49 @@ const MARKET_PULSE_EMOTION_IDS = new Set(MARKET_PULSE_CONFIG.emotionOptions.map(
 const MARKET_PULSE_ASSOCIATION_LABELS = new Map(MARKET_PULSE_CONFIG.associationOptions.map((option) => [option.id, option.label]));
 const MARKET_PULSE_EMOTION_LABELS = new Map(MARKET_PULSE_CONFIG.emotionOptions.map((option) => [option.id, option.label]));
 
+function normalizeProductOption(option) {
+  return {
+    id: cleanSurveyText(option?.id, 48),
+    label: cleanSurveyText(option?.label, 64)
+  };
+}
+
+function normalizeProductPulseConfig(raw = {}) {
+  const products = (Array.isArray(raw.products) ? raw.products : [])
+    .map(normalizeProductOption)
+    .filter((option) => option.id && option.label);
+  const fallbackProducts = products.length
+    ? products
+    : [{ id: 'default-product', label: 'товар' }];
+  const minSelections = clampNumber(raw.minSelections ?? 2, 1, Math.min(3, fallbackProducts.length));
+  const maxSelections = clampNumber(raw.maxSelections ?? 3, minSelections, Math.max(minSelections, fallbackProducts.length));
+  const sellerPriceMin = clampNumber(raw.sellerPriceMin ?? 50, 0, 1000);
+  const sellerPriceMax = clampNumber(raw.sellerPriceMax ?? 100, sellerPriceMin, 1000);
+  const buyerPriceMin = clampNumber(raw.buyerPriceMin ?? 50, 0, 1000);
+  const buyerPriceMax = clampNumber(raw.buyerPriceMax ?? 100, buyerPriceMin, 1000);
+  const defaultProductId = fallbackProducts.some((product) => product.id === raw.defaultProductId)
+    ? raw.defaultProductId
+    : fallbackProducts[0].id;
+
+  return {
+    title: cleanSurveyText(raw.title || 'Product Vote and Price Pulse', 80),
+    minSelections,
+    maxSelections,
+    sellerReferenceCost: clampNumber(raw.sellerReferenceCost ?? sellerPriceMin, sellerPriceMin, sellerPriceMax),
+    sellerPriceMin,
+    sellerPriceMax,
+    buyerReferenceBudget: clampNumber(raw.buyerReferenceBudget ?? buyerPriceMax, buyerPriceMin, buyerPriceMax),
+    buyerPriceMin,
+    buyerPriceMax,
+    defaultProductId,
+    products: fallbackProducts
+  };
+}
+
+const PRODUCT_PULSE_CONFIG = normalizeProductPulseConfig(productPulseConfig);
+const PRODUCT_PULSE_PRODUCT_IDS = new Set(PRODUCT_PULSE_CONFIG.products.map((product) => product.id));
+const PRODUCT_PULSE_PRODUCT_LABELS = new Map(PRODUCT_PULSE_CONFIG.products.map((product) => [product.id, product.label]));
+
 function createInitialMarketPulseState() {
   return {
     enabled: true,
@@ -372,6 +427,26 @@ function createInitialMarketPulseState() {
       [MARKET_PULSE_PHASES.PRE_GAME]: {},
       [MARKET_PULSE_PHASES.POST_GAME]: {}
     }
+  };
+}
+
+function createInitialProductPulseState() {
+  return {
+    enabled: true,
+    activeStep: null,
+    startedAt: null,
+    dashboardView: null,
+    selectedProductId: null,
+    selectedProductLabel: null,
+    tiebreakRequired: false,
+    tiebreakProductIds: [],
+    tiebreakMethod: 'none',
+    lockedSteps: {
+      [PRODUCT_PULSE_STEPS.PRODUCT_VOTE]: false,
+      [PRODUCT_PULSE_STEPS.SELLER_PRICE]: false,
+      [PRODUCT_PULSE_STEPS.BUYER_PRICE]: false
+    },
+    responses: {}
   };
 }
 
@@ -623,6 +698,122 @@ function hideActiveMarketPulseDistributionForAudience(aggregates, pulse) {
   return safeAggregates;
 }
 
+function medianNumber(values = []) {
+  const sorted = values.filter(Number.isFinite).sort((left, right) => left - right);
+  if (!sorted.length) return null;
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2
+    ? sorted[middle]
+    : Number(((sorted[middle - 1] + sorted[middle]) / 2).toFixed(1));
+}
+
+function averageNumber(values = []) {
+  const numbers = values.filter(Number.isFinite);
+  return numbers.length
+    ? Number((numbers.reduce((sum, value) => sum + value, 0) / numbers.length).toFixed(1))
+    : null;
+}
+
+function productPulseResponseList(pulse) {
+  return Object.values(pulse?.responses || {});
+}
+
+function selectedProductFromPulse(pulse) {
+  const selectedId = pulse?.selectedProductId || null;
+  const label = selectedId ? PRODUCT_PULSE_PRODUCT_LABELS.get(selectedId) : null;
+  if (selectedId && label) return { id: selectedId, label };
+
+  const defaultId = PRODUCT_PULSE_CONFIG.defaultProductId;
+  return {
+    id: defaultId,
+    label: PRODUCT_PULSE_PRODUCT_LABELS.get(defaultId) || 'товар',
+    fallback: true
+  };
+}
+
+function productVoteDistribution(pulse) {
+  const counts = new Map(PRODUCT_PULSE_CONFIG.products.map((product) => [product.id, 0]));
+  for (const response of productPulseResponseList(pulse)) {
+    for (const productId of response.selectedProductIds || []) {
+      if (counts.has(productId)) counts.set(productId, counts.get(productId) + 1);
+    }
+  }
+  return PRODUCT_PULSE_CONFIG.products
+    .map((product) => ({
+      id: product.id,
+      label: product.label,
+      count: counts.get(product.id) || 0
+    }))
+    .sort((left, right) => right.count - left.count || left.label.localeCompare(right.label, 'ru'));
+}
+
+function dealPricesFromHistory(history = []) {
+  const prices = [];
+  for (const round of history) {
+    for (const pair of round.pairs || []) {
+      const price = pair.deal?.price;
+      if (Number.isFinite(price)) prices.push(price);
+    }
+  }
+  return prices;
+}
+
+function marketOfferPricesFromHistory(history = [], type) {
+  const role = type === 'bid' ? 'buyer' : 'seller';
+  const prices = [];
+  for (const round of history) {
+    for (const offer of round.market?.offers || []) {
+      if (offer.role === role && Number.isFinite(offer.price)) prices.push(offer.price);
+    }
+  }
+  return prices;
+}
+
+function productPulsePriceStats(values = []) {
+  const numbers = values.filter(Number.isFinite);
+  return {
+    count: numbers.length,
+    average: averageNumber(numbers),
+    median: medianNumber(numbers),
+    min: numbers.length ? Math.min(...numbers) : null,
+    max: numbers.length ? Math.max(...numbers) : null
+  };
+}
+
+function productPulseAggregates(pulse, expectedCount = 0, history = []) {
+  const responses = productPulseResponseList(pulse);
+  const distribution = productVoteDistribution(pulse);
+  const topCount = distribution[0]?.count || 0;
+  const sellerPrices = responses.map((response) => response.sellerInitialAskPrice).filter(Number.isFinite);
+  const buyerPrices = responses.map((response) => response.buyerInitialBidPrice).filter(Number.isFinite);
+  const dealPrices = dealPricesFromHistory(history);
+  const bidPrices = marketOfferPricesFromHistory(history, 'bid');
+  const askPrices = marketOfferPricesFromHistory(history, 'ask');
+  const sellerStats = productPulsePriceStats(sellerPrices);
+  const buyerStats = productPulsePriceStats(buyerPrices);
+
+  return {
+    expectedCount,
+    voteSubmitted: responses.filter((response) => response.voteSubmittedAt).length,
+    sellerPriceSubmitted: sellerPrices.length,
+    buyerPriceSubmitted: buyerPrices.length,
+    completedPriceQuestions: responses.filter((response) => (
+      Number.isFinite(response.sellerInitialAskPrice)
+      && Number.isFinite(response.buyerInitialBidPrice)
+    )).length,
+    productVoteDistribution: distribution,
+    winningProductShare: expectedCount > 0 ? topCount / expectedCount : 0,
+    sellerPriceStats: sellerStats,
+    buyerPriceStats: buyerStats,
+    initialBuyerSellerGap: sellerStats.average !== null && buyerStats.average !== null
+      ? Number((sellerStats.average - buyerStats.average).toFixed(1))
+      : null,
+    dealPriceStats: productPulsePriceStats(dealPrices),
+    marketBidStats: productPulsePriceStats(bidPrices),
+    marketAskStats: productPulsePriceStats(askPrices)
+  };
+}
+
 function publicMarketPulseConfig() {
   return {
     title: MARKET_PULSE_CONFIG.title,
@@ -630,6 +821,21 @@ function publicMarketPulseConfig() {
     customTextMaxLength: MARKET_PULSE_CONFIG.customTextMaxLength,
     associationOptions: MARKET_PULSE_CONFIG.associationOptions,
     emotionOptions: MARKET_PULSE_CONFIG.emotionOptions
+  };
+}
+
+function publicProductPulseConfig() {
+  return {
+    title: PRODUCT_PULSE_CONFIG.title,
+    minSelections: PRODUCT_PULSE_CONFIG.minSelections,
+    maxSelections: PRODUCT_PULSE_CONFIG.maxSelections,
+    sellerReferenceCost: PRODUCT_PULSE_CONFIG.sellerReferenceCost,
+    sellerPriceMin: PRODUCT_PULSE_CONFIG.sellerPriceMin,
+    sellerPriceMax: PRODUCT_PULSE_CONFIG.sellerPriceMax,
+    buyerReferenceBudget: PRODUCT_PULSE_CONFIG.buyerReferenceBudget,
+    buyerPriceMin: PRODUCT_PULSE_CONFIG.buyerPriceMin,
+    buyerPriceMax: PRODUCT_PULSE_CONFIG.buyerPriceMax,
+    products: PRODUCT_PULSE_CONFIG.products
   };
 }
 
@@ -717,7 +923,8 @@ function createInitialState(
     isPaused: false,
     timerEndsAt: null,
     pausedRemainingMs: null,
-    marketPulse: createInitialMarketPulseState()
+    marketPulse: createInitialMarketPulseState(),
+    productPulse: createInitialProductPulseState()
   };
 }
 
@@ -1687,6 +1894,15 @@ function buildRoundResult(round, players, settings, reason) {
 
 function buildMarketRoundResult(round, players, reason) {
   const market = summarizeMarket(round, players);
+  const allOffers = (round.offers || [])
+    .filter((offer) => ['active', 'accepted', 'closed', 'expired', 'replaced'].includes(offer.status))
+    .map((offer) => publicMarketOffer(offer, players));
+  const marketForResult = {
+    ...market,
+    offers: allOffers,
+    bids: allOffers.filter((offer) => offer.role === 'buyer').sort((left, right) => right.price - left.price),
+    asks: allOffers.filter((offer) => offer.role === 'seller').sort((left, right) => left.price - right.price)
+  };
   const pairs = (round.deals || []).map((deal) => marketDealAsPair(deal, players));
   const averageBuyerBenefit = pairs.length
     ? Number((pairs.reduce((sum, pair) => sum + (pair.deal?.buyerBenefit || 0), 0) / pairs.length).toFixed(1))
@@ -1716,7 +1932,7 @@ function buildMarketRoundResult(round, players, reason) {
     totalMarketSurplus: market.totalMarketSurplus,
     possibleMarketSurplus: market.possibleSurplus,
     marketEfficiency: market.marketEfficiency,
-    market,
+    market: marketForResult,
     pairs
   };
 }
@@ -1806,10 +2022,181 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     return state.marketPulse.responses?.[phase]?.[playerId] || null;
   }
 
+  function productPulseResponseForPlayer(playerId) {
+    return state.productPulse.responses?.[playerId] || null;
+  }
+
+  function ensureProductPulseResponse(playerId) {
+    if (!state.productPulse.responses[playerId]) {
+      state.productPulse.responses[playerId] = { playerId };
+    }
+    return state.productPulse.responses[playerId];
+  }
+
+  function updateSelectedProduct(productId, method = 'facilitator_choice') {
+    if (!PRODUCT_PULSE_PRODUCT_IDS.has(productId)) return { error: 'Неизвестный продукт.' };
+    state.productPulse.selectedProductId = productId;
+    state.productPulse.selectedProductLabel = PRODUCT_PULSE_PRODUCT_LABELS.get(productId);
+    state.productPulse.tiebreakRequired = false;
+    state.productPulse.tiebreakProductIds = [];
+    state.productPulse.tiebreakMethod = method;
+    state.productPulse.dashboardView = PRODUCT_PULSE_DASHBOARD_VIEWS.PRODUCT_VOTE;
+    state.dashboardView = DASHBOARD_VIEWS.SUMMARY;
+    return { ok: true, selectedProduct: selectedProductFromPulse(state.productPulse) };
+  }
+
+  function startProductPulseStep(step) {
+    if (!state.productPulse.enabled) return { error: 'Выбор продукта отключен для занятия.' };
+    if (!Object.values(PRODUCT_PULSE_STEPS).includes(step)) return { error: 'Неизвестный шаг выбора продукта.' };
+    if (state.phase !== PHASES.LOBBY) return { error: 'Выбор продукта и стартовые цены запускаются только в лобби.' };
+    if (state.productPulse.activeStep) return { error: 'Сначала закройте текущий шаг выбора продукта.' };
+    if (state.marketPulse.activeStep) return { error: 'Сначала закройте текущий мини-опрос.' };
+    if (state.productPulse.lockedSteps?.[step]) return { error: 'Этот шаг уже закрыт.' };
+    if (step !== PRODUCT_PULSE_STEPS.PRODUCT_VOTE && !state.productPulse.selectedProductId) {
+      return { error: 'Сначала выберите продукт занятия.' };
+    }
+    if (
+      step === PRODUCT_PULSE_STEPS.BUYER_PRICE
+      && !state.productPulse.lockedSteps?.[PRODUCT_PULSE_STEPS.SELLER_PRICE]
+    ) {
+      return { error: 'Сначала закройте вопрос продавца.' };
+    }
+
+    state.productPulse.activeStep = step;
+    state.productPulse.startedAt = now();
+    state.productPulse.dashboardView = null;
+    state.dashboardView = DASHBOARD_VIEWS.SUMMARY;
+    return { ok: true, activeStep: step };
+  }
+
+  function startProductVote() {
+    return startProductPulseStep(PRODUCT_PULSE_STEPS.PRODUCT_VOTE);
+  }
+
+  function startProductPriceQuestion(step = PRODUCT_PULSE_STEPS.SELLER_PRICE) {
+    const normalizedStep = step === PRODUCT_PULSE_STEPS.BUYER_PRICE
+      ? PRODUCT_PULSE_STEPS.BUYER_PRICE
+      : PRODUCT_PULSE_STEPS.SELLER_PRICE;
+    return startProductPulseStep(normalizedStep);
+  }
+
+  function submitProductPulseResponse(playerId, payload = {}) {
+    const step = state.productPulse.activeStep;
+    const player = state.players[playerId];
+    if (!player) return { error: 'Игрок не найден.' };
+    if (!state.productPulse.enabled || !step) return { error: 'Этот шаг сейчас закрыт.' };
+
+    const response = ensureProductPulseResponse(playerId);
+    const submittedAt = now();
+    if (step === PRODUCT_PULSE_STEPS.PRODUCT_VOTE) {
+      if (response.voteSubmittedAt) return { error: 'Голос уже сохранен.' };
+      const selectedIds = [...new Set(Array.isArray(payload.selectedProductIds) ? payload.selectedProductIds : [])]
+        .filter((productId) => PRODUCT_PULSE_PRODUCT_IDS.has(productId))
+        .slice(0, PRODUCT_PULSE_CONFIG.maxSelections);
+      if (selectedIds.length < PRODUCT_PULSE_CONFIG.minSelections) {
+        return { error: `Выберите минимум ${PRODUCT_PULSE_CONFIG.minSelections} продукта.` };
+      }
+      response.selectedProductIds = selectedIds;
+      response.voteSubmittedAt = submittedAt;
+      return { ok: true, response, step };
+    }
+
+    const price = Number(payload.price);
+    if (!Number.isFinite(price)) return { error: 'Введите цену числом.' };
+    if (step === PRODUCT_PULSE_STEPS.SELLER_PRICE) {
+      if (Number.isFinite(response.sellerInitialAskPrice)) return { error: 'Цена продавца уже сохранена.' };
+      const normalizedPrice = clampNumber(price, PRODUCT_PULSE_CONFIG.sellerPriceMin, PRODUCT_PULSE_CONFIG.sellerPriceMax);
+      if (price < PRODUCT_PULSE_CONFIG.sellerPriceMin || price > PRODUCT_PULSE_CONFIG.sellerPriceMax) {
+        return { error: `Выберите цену от ${PRODUCT_PULSE_CONFIG.sellerPriceMin} до ${PRODUCT_PULSE_CONFIG.sellerPriceMax} монет.` };
+      }
+      response.sellerInitialAskPrice = normalizedPrice;
+      response.sellerInitialAskSubmittedAt = submittedAt;
+      return { ok: true, response, step };
+    }
+
+    if (Number.isFinite(response.buyerInitialBidPrice)) return { error: 'Цена покупателя уже сохранена.' };
+    const normalizedPrice = clampNumber(price, PRODUCT_PULSE_CONFIG.buyerPriceMin, PRODUCT_PULSE_CONFIG.buyerPriceMax);
+    if (price < PRODUCT_PULSE_CONFIG.buyerPriceMin || price > PRODUCT_PULSE_CONFIG.buyerPriceMax) {
+      return { error: `Выберите цену от ${PRODUCT_PULSE_CONFIG.buyerPriceMin} до ${PRODUCT_PULSE_CONFIG.buyerPriceMax} монет.` };
+    }
+    response.buyerInitialBidPrice = normalizedPrice;
+    response.buyerInitialBidSubmittedAt = submittedAt;
+    return { ok: true, response, step };
+  }
+
+  function closeProductPulseStep() {
+    const step = state.productPulse.activeStep;
+    if (!step) return { error: 'Нет активного шага выбора продукта.' };
+    state.productPulse.lockedSteps[step] = true;
+    state.productPulse.activeStep = null;
+    state.productPulse.startedAt = null;
+
+    if (step === PRODUCT_PULSE_STEPS.PRODUCT_VOTE) {
+      const distribution = productVoteDistribution(state.productPulse).filter((item) => item.count > 0);
+      const topCount = distribution[0]?.count || 0;
+      const leaders = distribution.filter((item) => item.count === topCount);
+      state.productPulse.dashboardView = PRODUCT_PULSE_DASHBOARD_VIEWS.PRODUCT_VOTE;
+      state.dashboardView = DASHBOARD_VIEWS.SUMMARY;
+      if (!leaders.length) {
+        return updateSelectedProduct(PRODUCT_PULSE_CONFIG.defaultProductId, 'none');
+      }
+      if (leaders.length === 1) {
+        return updateSelectedProduct(leaders[0].id, 'none');
+      }
+      state.productPulse.tiebreakRequired = true;
+      state.productPulse.tiebreakProductIds = leaders.map((item) => item.id);
+      state.productPulse.tiebreakMethod = 'facilitator_choice';
+      return { ok: true, closedStep: step, tiebreakRequired: true, leaders };
+    }
+
+    if (
+      step === PRODUCT_PULSE_STEPS.BUYER_PRICE
+      || state.productPulse.lockedSteps[PRODUCT_PULSE_STEPS.BUYER_PRICE]
+    ) {
+      state.productPulse.dashboardView = PRODUCT_PULSE_DASHBOARD_VIEWS.PRICE_COMPARISON;
+      state.dashboardView = DASHBOARD_VIEWS.SUMMARY;
+    }
+    return { ok: true, closedStep: step };
+  }
+
+  function selectProductPulseProduct(productId) {
+    if (!state.productPulse.enabled) return { error: 'Выбор продукта отключен для занятия.' };
+    return updateSelectedProduct(productId, 'facilitator_choice');
+  }
+
+  function updateProductPulseDashboardView(view) {
+    if (!Object.values(PRODUCT_PULSE_DASHBOARD_VIEWS).includes(view)) return { error: 'Неизвестный экран продукта.' };
+    if (view === PRODUCT_PULSE_DASHBOARD_VIEWS.PRODUCT_VOTE && !state.productPulse.lockedSteps[PRODUCT_PULSE_STEPS.PRODUCT_VOTE]) {
+      return { error: 'Сначала закройте голосование за продукт.' };
+    }
+    if (view === PRODUCT_PULSE_DASHBOARD_VIEWS.PRICE_COMPARISON && !state.productPulse.lockedSteps[PRODUCT_PULSE_STEPS.BUYER_PRICE]) {
+      return { error: 'Сначала закройте оба ценовых вопроса.' };
+    }
+    state.productPulse.dashboardView = view;
+    state.dashboardView = DASHBOARD_VIEWS.SUMMARY;
+    return { ok: true, dashboardView: view };
+  }
+
+  function updateProductPulseSettings(patch = {}) {
+    if (typeof patch.enabled === 'boolean') {
+      state.productPulse.enabled = patch.enabled;
+      if (!patch.enabled) {
+        state.productPulse.activeStep = null;
+        state.productPulse.startedAt = null;
+        state.productPulse.dashboardView = null;
+        updateSelectedProduct(PRODUCT_PULSE_CONFIG.defaultProductId, 'none');
+      }
+    }
+    return publicProductPulseForTeacher();
+  }
+
   function startMarketPulse(phase, pollStep = MARKET_PULSE_STEPS.ASSOCIATION) {
     if (!state.marketPulse.enabled) return { error: 'Опрос отключен для занятия.' };
     if (!Object.values(MARKET_PULSE_PHASES).includes(phase)) return { error: 'Неизвестная фаза опроса.' };
     const step = normalizeMarketPulseStep(pollStep);
+    if (state.productPulse.activeStep) {
+      return { error: 'Сначала закройте текущий шаг выбора продукта.' };
+    }
     if (phase === MARKET_PULSE_PHASES.PRE_GAME && state.phase !== PHASES.LOBBY) {
       return { error: 'Входной опрос можно запускать только в лобби.' };
     }
@@ -2244,6 +2631,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
   function start() {
     if (state.phase !== PHASES.LOBBY) return { error: 'Сценарий уже запущен.' };
     if (state.playerOrder.length < 2) return { error: 'Для сценария нужна хотя бы одна пара игроков.' };
+    if (state.productPulse.activeStep) return { error: 'Сначала закройте текущий шаг выбора продукта.' };
 
     state.roundNumber = 1;
     for (const player of Object.values(state.players)) {
@@ -2895,6 +3283,114 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     };
   }
 
+  function publicProductPulseResponseForTeacher(response, index) {
+    return {
+      playerId: response.playerId,
+      playerLabel: `Игрок ${index + 1}`,
+      playerName: state.players[response.playerId]?.name || 'Игрок',
+      selectedProductIds: response.selectedProductIds || [],
+      selectedProductLabels: (response.selectedProductIds || []).map((id) => PRODUCT_PULSE_PRODUCT_LABELS.get(id) || id),
+      voteSubmittedAt: response.voteSubmittedAt || null,
+      sellerInitialAskPrice: response.sellerInitialAskPrice ?? null,
+      sellerInitialAskSubmittedAt: response.sellerInitialAskSubmittedAt || null,
+      buyerInitialBidPrice: response.buyerInitialBidPrice ?? null,
+      buyerInitialBidSubmittedAt: response.buyerInitialBidSubmittedAt || null
+    };
+  }
+
+  function publicProductPulseResponseForPlayer(response) {
+    if (!response) return null;
+    return {
+      selectedProductIds: response.selectedProductIds || [],
+      voteSubmittedAt: response.voteSubmittedAt || null,
+      sellerInitialAskPrice: response.sellerInitialAskPrice ?? null,
+      sellerInitialAskSubmittedAt: response.sellerInitialAskSubmittedAt || null,
+      buyerInitialBidPrice: response.buyerInitialBidPrice ?? null,
+      buyerInitialBidSubmittedAt: response.buyerInitialBidSubmittedAt || null
+    };
+  }
+
+  function publicProductPulseBase() {
+    const aggregates = productPulseAggregates(state.productPulse, humanPlayerCount(), state.history);
+    const selectedProduct = selectedProductFromPulse(state.productPulse);
+    return {
+      enabled: state.productPulse.enabled,
+      activeStep: state.productPulse.activeStep,
+      startedAt: state.productPulse.startedAt,
+      dashboardView: state.productPulse.dashboardView,
+      selectedProduct: state.productPulse.selectedProductId ? selectedProduct : null,
+      defaultProduct: selectedProduct,
+      tiebreakRequired: state.productPulse.tiebreakRequired,
+      tiebreakProducts: (state.productPulse.tiebreakProductIds || []).map((id) => ({
+        id,
+        label: PRODUCT_PULSE_PRODUCT_LABELS.get(id) || id
+      })),
+      tiebreakMethod: state.productPulse.tiebreakMethod,
+      lockedSteps: state.productPulse.lockedSteps,
+      config: publicProductPulseConfig(),
+      aggregates,
+      hasAnyResponses: aggregates.voteSubmitted > 0 || aggregates.sellerPriceSubmitted > 0 || aggregates.buyerPriceSubmitted > 0,
+      steps: PRODUCT_PULSE_STEPS,
+      dashboardViews: PRODUCT_PULSE_DASHBOARD_VIEWS
+    };
+  }
+
+  function publicProductPulseForTeacher() {
+    const responses = productPulseResponseList(state.productPulse)
+      .sort((left, right) => (left.voteSubmittedAt || 0) - (right.voteSubmittedAt || 0));
+    return {
+      ...publicProductPulseBase(),
+      responses: responses.map(publicProductPulseResponseForTeacher)
+    };
+  }
+
+  function publicProductPulseForDashboard() {
+    const pulse = publicProductPulseBase();
+    if (state.productPulse.activeStep === PRODUCT_PULSE_STEPS.PRODUCT_VOTE) {
+      return {
+        ...pulse,
+        aggregates: {
+          ...pulse.aggregates,
+          productVoteDistribution: []
+        }
+      };
+    }
+    if (
+      state.productPulse.activeStep === PRODUCT_PULSE_STEPS.SELLER_PRICE
+      || state.productPulse.activeStep === PRODUCT_PULSE_STEPS.BUYER_PRICE
+    ) {
+      return {
+        ...pulse,
+        aggregates: {
+          ...pulse.aggregates,
+          sellerPriceStats: productPulsePriceStats([]),
+          buyerPriceStats: productPulsePriceStats([]),
+          initialBuyerSellerGap: null
+        }
+      };
+    }
+    return pulse;
+  }
+
+  function publicProductPulseForPlayer(playerId) {
+    const response = productPulseResponseForPlayer(playerId);
+    const activeStep = state.productPulse.activeStep;
+    return {
+      ...publicProductPulseBase(),
+      aggregates: undefined,
+      currentResponse: publicProductPulseResponseForPlayer(response),
+      submitted: Boolean(
+        activeStep === PRODUCT_PULSE_STEPS.PRODUCT_VOTE
+          ? response?.voteSubmittedAt
+          : activeStep === PRODUCT_PULSE_STEPS.SELLER_PRICE
+            ? Number.isFinite(response?.sellerInitialAskPrice)
+            : activeStep === PRODUCT_PULSE_STEPS.BUYER_PRICE
+              ? Number.isFinite(response?.buyerInitialBidPrice)
+              : false
+      )
+    };
+  }
+
   function basePublicState() {
     const scenario = activeScenario();
     return {
@@ -2920,7 +3416,8 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       progress: getRoundProgress(),
       badgeSummary: getBadgeSummary(),
       history: state.history,
-      marketPulse: publicMarketPulseBase()
+      marketPulse: publicMarketPulseBase(),
+      productPulse: publicProductPulseBase()
     };
   }
 
@@ -2930,6 +3427,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     return {
       ...basePublicState(),
       marketPulse: publicMarketPulseForTeacher(),
+      productPulse: publicProductPulseForTeacher(),
       players: publicPlayers(),
       pairs: state.round?.market
         ? (state.round.deals || []).map((deal) => marketDealAsPair(deal, state.players))
@@ -2953,6 +3451,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     return {
       ...basePublicState(),
       marketPulse: publicMarketPulseForDashboard(),
+      productPulse: publicProductPulseForDashboard(),
       pairs: state.round?.market
         ? (state.round.deals || []).map((deal) => marketDealAsPair(deal, state.players))
         : state.round?.pairs.map((pair) => summarizePair(pair, state.players, state.settings)) || [],
@@ -3016,6 +3515,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     return {
       ...basePublicState(),
       marketPulse: publicMarketPulseForPlayer(playerId),
+      productPulse: publicProductPulseForPlayer(playerId),
       me: player
         ? {
             playerId: player.id,
@@ -3071,8 +3571,13 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     removePlayers,
     reset,
     selectScenario,
+    selectProductPulseProduct,
     setPause,
+    closeProductPulseStep,
+    startProductPriceQuestion,
+    startProductVote,
     startMarketPulse,
+    submitProductPulseResponse,
     submitMarketPulseResponse,
     start,
     submitOffer,
@@ -3082,6 +3587,8 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     updateMarketPulseDashboardFocus,
     updateMarketPulseDiscussion,
     updateMarketPulseSettings,
+    updateProductPulseDashboardView,
+    updateProductPulseSettings,
     updateSettings
   };
 }
@@ -3091,6 +3598,8 @@ export {
   DEFAULT_SCENARIO,
   MARKET_PULSE_PHASES,
   MARKET_PULSE_STEPS,
+  PRODUCT_PULSE_DASHBOARD_VIEWS,
+  PRODUCT_PULSE_STEPS,
   PHASES,
   SCENARIOS,
   normalizeSettings,

@@ -5,6 +5,8 @@ import {
   createBuyAndSellGame,
   MARKET_PULSE_PHASES,
   MARKET_PULSE_STEPS,
+  PRODUCT_PULSE_DASHBOARD_VIEWS,
+  PRODUCT_PULSE_STEPS,
   normalizeSettings,
   normalizeSettingsConfig
 } from './engine.js';
@@ -201,6 +203,83 @@ test('market pulse publishes moderated and facilitator approved custom text with
     true
   );
   assert.equal(JSON.stringify(dashboardPulse).includes('Борис'), false);
+});
+
+test('product pulse stores votes privately and auto-selects the leading product', () => {
+  const game = createBuyAndSellGame({ now: () => 3_000 });
+  const anya = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const boris = game.addOrReconnectPlayer({ name: 'Борис' }).player;
+  const vika = game.addOrReconnectPlayer({ name: 'Вика' }).player;
+
+  assert.equal(game.startProductVote().ok, true);
+  assert.match(
+    game.submitProductPulseResponse(anya.id, { selectedProductIds: ['ice-cream'] }).error,
+    /минимум 2/
+  );
+  assert.equal(game.submitProductPulseResponse(anya.id, { selectedProductIds: ['ice-cream', 'carrot'] }).ok, true);
+  assert.equal(game.submitProductPulseResponse(boris.id, { selectedProductIds: ['ice-cream', 'candy'] }).ok, true);
+  assert.equal(game.submitProductPulseResponse(vika.id, { selectedProductIds: ['ice-cream', 'lemonade'] }).ok, true);
+
+  const dashboardDuringVote = game.publicStateForDashboard().productPulse;
+  assert.deepEqual(dashboardDuringVote.aggregates.productVoteDistribution, []);
+  assert.equal(dashboardDuringVote.aggregates.voteSubmitted, 3);
+
+  const closed = game.closeProductPulseStep();
+  assert.equal(closed.ok, true);
+  const productPulse = game.publicStateForTeacher().productPulse;
+  assert.equal(productPulse.selectedProduct.label, 'мороженое');
+  assert.equal(productPulse.tiebreakRequired, false);
+  assert.equal(productPulse.aggregates.productVoteDistribution[0].label, 'мороженое');
+  assert.equal(productPulse.aggregates.productVoteDistribution[0].count, 3);
+});
+
+test('product pulse lets facilitator resolve a tie', () => {
+  const game = createBuyAndSellGame({ now: () => 4_000 });
+  const anya = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const boris = game.addOrReconnectPlayer({ name: 'Борис' }).player;
+
+  assert.equal(game.startProductVote().ok, true);
+  assert.equal(game.submitProductPulseResponse(anya.id, { selectedProductIds: ['ice-cream', 'carrot'] }).ok, true);
+  assert.equal(game.submitProductPulseResponse(boris.id, { selectedProductIds: ['candy', 'lemonade'] }).ok, true);
+  assert.equal(game.closeProductPulseStep().tiebreakRequired, true);
+
+  const tied = game.publicStateForTeacher().productPulse.tiebreakProducts.map((product) => product.id);
+  assert.deepEqual(tied.sort(), ['candy', 'carrot', 'ice-cream', 'lemonade'].sort());
+  assert.equal(game.selectProductPulseProduct('carrot').ok, true);
+  assert.equal(game.publicStateForTeacher().productPulse.selectedProduct.label, 'морковка');
+});
+
+test('product pulse compares initial price expectations with actual deal prices', () => {
+  const game = createBuyAndSellGame({ now: () => 5_000 });
+  const buyer = game.addOrReconnectPlayer({ name: 'Buyer' }).player;
+  const seller = game.addOrReconnectPlayer({ name: 'Seller' }).player;
+  game.updateSettings({ buyerMax: 100, sellerMin: 50 });
+
+  assert.equal(game.selectProductPulseProduct('ice-cream').ok, true);
+  assert.equal(game.startProductPriceQuestion(PRODUCT_PULSE_STEPS.SELLER_PRICE).ok, true);
+  assert.equal(game.submitProductPulseResponse(buyer.id, { price: 80 }).ok, true);
+  assert.equal(game.submitProductPulseResponse(seller.id, { price: 90 }).ok, true);
+  assert.equal(game.closeProductPulseStep().closedStep, PRODUCT_PULSE_STEPS.SELLER_PRICE);
+  assert.equal(game.startProductPriceQuestion(PRODUCT_PULSE_STEPS.BUYER_PRICE).ok, true);
+  assert.equal(game.submitProductPulseResponse(buyer.id, { price: 70 }).ok, true);
+  assert.equal(game.submitProductPulseResponse(seller.id, { price: 60 }).ok, true);
+  assert.equal(game.closeProductPulseStep().closedStep, PRODUCT_PULSE_STEPS.BUYER_PRICE);
+  assert.equal(game.updateProductPulseDashboardView(PRODUCT_PULSE_DASHBOARD_VIEWS.PRICE_COMPARISON).ok, true);
+
+  let pulse = game.publicStateForDashboard().productPulse;
+  assert.equal(pulse.dashboardView, PRODUCT_PULSE_DASHBOARD_VIEWS.PRICE_COMPARISON);
+  assert.equal(pulse.aggregates.sellerPriceStats.average, 85);
+  assert.equal(pulse.aggregates.buyerPriceStats.average, 65);
+  assert.equal(pulse.aggregates.initialBuyerSellerGap, 20);
+
+  assert.equal(game.start().ok, true);
+  assert.equal(game.submitOffer(buyer.id, 75).ok, true);
+  assert.equal(game.acceptOffer(seller.id).ok, true);
+
+  pulse = game.publicStateForDashboard().productPulse;
+  assert.equal(pulse.aggregates.dealPriceStats.average, 75);
+  assert.equal(pulse.aggregates.dealPriceStats.median, 75);
+  assert.equal(pulse.aggregates.dealPriceStats.count, 1);
 });
 
 test('starts scenario 1 by assigning buyer seller pairs with open data', () => {

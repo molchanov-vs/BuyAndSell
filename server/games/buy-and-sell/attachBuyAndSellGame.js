@@ -283,6 +283,54 @@ export function attachBuyAndSellGame(io) {
       emitState();
     });
 
+    socket.on('teacher_product_vote_start', () => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = game.startProductVote();
+      if (result.error) socket.emit('join_error', { message: result.error });
+      log('teacher_product_vote_started', { result });
+      emitState();
+    });
+
+    socket.on('teacher_product_price_start', (payload = {}) => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = game.startProductPriceQuestion(payload.step);
+      if (result.error) socket.emit('join_error', { message: result.error });
+      log('teacher_product_price_started', { requestedStep: payload.step, result });
+      emitState();
+    });
+
+    socket.on('teacher_product_pulse_close', () => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = game.closeProductPulseStep();
+      if (result.error) socket.emit('join_error', { message: result.error });
+      log('teacher_product_pulse_closed', { result });
+      emitState();
+    });
+
+    socket.on('teacher_product_select', (payload = {}) => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = game.selectProductPulseProduct(payload.productId);
+      if (result.error) socket.emit('join_error', { message: result.error });
+      log('teacher_product_selected', { requestedProductId: payload.productId, result });
+      emitState();
+    });
+
+    socket.on('teacher_product_dashboard_view', (payload = {}) => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = game.updateProductPulseDashboardView(payload.view);
+      if (result.error) socket.emit('join_error', { message: result.error });
+      log('teacher_product_dashboard_view_changed', { requestedView: payload.view, result });
+      emitState();
+    });
+
+    socket.on('teacher_product_pulse_settings', (payload = {}) => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = game.updateProductPulseSettings(payload);
+      log('teacher_product_pulse_settings_updated', { settingsPatch: payload });
+      emitState();
+      return result;
+    });
+
     socket.on('teacher_market_pulse_start', (payload = {}) => {
       if (!teacherSockets.has(socket.id)) return;
       const result = game.startMarketPulse(payload.surveyPhase, payload.pollStep);
@@ -471,6 +519,25 @@ export function attachBuyAndSellGame(io) {
           });
         });
       }
+    });
+
+    socket.on('product_pulse_submit', (payload = {}) => {
+      const playerId = studentSockets.get(socket.id);
+      if (!playerId) return;
+      const result = game.submitProductPulseResponse(playerId, payload);
+      if (result.error) {
+        socket.emit('join_error', { message: result.error });
+        return;
+      }
+
+      log('product_pulse_submitted', {
+        playerId,
+        step: result.step,
+        selectedCount: result.response.selectedProductIds?.length || 0,
+        sellerInitialAskPrice: result.response.sellerInitialAskPrice ?? null,
+        buyerInitialBidPrice: result.response.buyerInitialBidPrice ?? null
+      });
+      emitState();
     });
 
     socket.on('offer_price', (payload = {}) => {

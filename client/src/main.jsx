@@ -14,6 +14,11 @@ const MARKET_PULSE_PRE = 'pre_game';
 const MARKET_PULSE_POST = 'post_game';
 const MARKET_PULSE_ASSOCIATION = 'association';
 const MARKET_PULSE_EMOTION = 'emotion';
+const PRODUCT_PULSE_PRODUCT_VOTE = 'product_vote';
+const PRODUCT_PULSE_SELLER_PRICE = 'seller_price';
+const PRODUCT_PULSE_BUYER_PRICE = 'buyer_price';
+const PRODUCT_DASHBOARD_VOTE = 'product_vote';
+const PRODUCT_DASHBOARD_PRICE = 'price_comparison';
 
 function pickRandomItems(items, count) {
   return [...items].sort(() => Math.random() - 0.5).slice(0, count);
@@ -269,6 +274,31 @@ function marketPulseSubmittedFor(aggregates = {}, surveyPhase, pollStep) {
   return pollStep === MARKET_PULSE_EMOTION
     ? aggregates.preEmotionSubmitted || 0
     : aggregates.preAssociationSubmitted || 0;
+}
+
+function productPulseStepTitle(step) {
+  if (step === PRODUCT_PULSE_PRODUCT_VOTE) return 'Выбор продукта';
+  if (step === PRODUCT_PULSE_SELLER_PRICE) return 'Цена продавца';
+  if (step === PRODUCT_PULSE_BUYER_PRICE) return 'Цена покупателя';
+  return 'Продукт занятия';
+}
+
+function productPulseSelectedProduct(pulse) {
+  return pulse?.selectedProduct || pulse?.defaultProduct || { label: 'товар' };
+}
+
+function productPulseSubmittedCount(pulse) {
+  const aggregates = pulse?.aggregates || {};
+  if (pulse?.activeStep === PRODUCT_PULSE_PRODUCT_VOTE) return aggregates.voteSubmitted || 0;
+  if (pulse?.activeStep === PRODUCT_PULSE_SELLER_PRICE) return aggregates.sellerPriceSubmitted || 0;
+  if (pulse?.activeStep === PRODUCT_PULSE_BUYER_PRICE) return aggregates.buyerPriceSubmitted || 0;
+  if (pulse?.dashboardView === PRODUCT_DASHBOARD_PRICE) return aggregates.completedPriceQuestions || 0;
+  return aggregates.voteSubmitted || 0;
+}
+
+function productStatLine(stats = {}) {
+  if (!stats || !stats.count) return 'пока нет данных';
+  return `средняя ${formatNumber(stats.average)}, медиана ${formatNumber(stats.median)}`;
 }
 
 function customStatusLabel(status, aiUnavailable = false) {
@@ -696,6 +726,12 @@ function PlayerApp({ state, error, setError }) {
     );
   }
 
+  if (state.productPulse?.activeStep) {
+    return state.productPulse.submitted
+      ? <ProductPulseSubmitted pulse={state.productPulse} />
+      : <ProductPulsePlayerSurvey pulse={state.productPulse} error={error} />;
+  }
+
   if (state.marketPulse?.activePhase || state.marketPulse?.activeStep) {
     if (!state.marketPulse.activeStep) return <MarketPulseStepWaiting pulse={state.marketPulse} />;
     return state.marketPulse.submitted
@@ -714,6 +750,163 @@ function PlayerApp({ state, error, setError }) {
   }
 
   return <LoadingScreen />;
+}
+
+function ProductPulsePlayerSurvey({ pulse, error }) {
+  const step = pulse.activeStep;
+  const config = pulse.config || {};
+  const selectedProduct = productPulseSelectedProduct(pulse);
+  const minSelections = config.minSelections || 2;
+  const maxSelections = config.maxSelections || 3;
+  const isSellerQuestion = step === PRODUCT_PULSE_SELLER_PRICE;
+  const priceMin = isSellerQuestion ? config.sellerPriceMin : config.buyerPriceMin;
+  const priceMax = isSellerQuestion ? config.sellerPriceMax : config.buyerPriceMax;
+  const reference = isSellerQuestion ? config.sellerReferenceCost : config.buyerReferenceBudget;
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [price, setPrice] = useState(Math.round(((priceMin || 50) + (priceMax || 100)) / 2));
+
+  useEffect(() => {
+    setSelectedIds([]);
+    setPrice(Math.round(((priceMin || 50) + (priceMax || 100)) / 2));
+  }, [step, priceMin, priceMax]);
+
+  function toggleProduct(productId) {
+    setSelectedIds((current) => {
+      if (current.includes(productId)) return current.filter((id) => id !== productId);
+      if (current.length >= maxSelections) return current;
+      return [...current, productId];
+    });
+  }
+
+  function submit() {
+    if (step === PRODUCT_PULSE_PRODUCT_VOTE) {
+      if (selectedIds.length < minSelections) return;
+      socket.emit('product_pulse_submit', { selectedProductIds: selectedIds });
+      return;
+    }
+    socket.emit('product_pulse_submit', { price: clampPrice(price, priceMin, priceMax) });
+  }
+
+  if (step === PRODUCT_PULSE_PRODUCT_VOTE) {
+    const canSubmit = selectedIds.length >= minSelections;
+    return (
+      <Shell className="playerShell pulsePlayerShell">
+        <section className="panel pulsePlayerPanel">
+          <header className="pulsePlayerHeader">
+            <div>
+              <p className="eyebrow gameTitle">Product Vote</p>
+              <h1>Чем будем торговать сегодня?</h1>
+            </div>
+            <div className="pulseStepBadge">1 / 3</div>
+          </header>
+
+          <section className="pulseQuestionBlock productVoteBlock">
+            <h2>Выбери {minSelections}-{maxSelections} продукта</h2>
+            <div className="chipGrid productChipGrid">
+              {(config.products || []).map((product) => (
+                <button
+                  key={product.id}
+                  type="button"
+                  className={selectedIds.includes(product.id) ? 'surveyChip selected' : 'surveyChip'}
+                  disabled={!selectedIds.includes(product.id) && selectedIds.length >= maxSelections}
+                  onClick={() => toggleProduct(product.id)}
+                >
+                  {product.label}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <footer className="pulsePlayerFooter">
+            <span>{selectedIds.length}/{maxSelections}</span>
+            <button className={canSubmit ? 'primary big' : 'ghost big'} disabled={!canSubmit} onClick={submit}>
+              Сохранить голос
+            </button>
+          </footer>
+          {error && <p className="error">{error}</p>}
+        </section>
+      </Shell>
+    );
+  }
+
+  const normalizedPrice = clampPrice(price, priceMin, priceMax);
+  const canSubmit = Number.isFinite(normalizedPrice);
+  return (
+    <Shell className="playerShell pulsePlayerShell">
+      <section className="panel pulsePlayerPanel">
+        <header className="pulsePlayerHeader">
+          <div>
+            <p className="eyebrow gameTitle">{selectedProduct.label}</p>
+            <h1>{isSellerQuestion ? 'Представь, что ты продавец' : 'Представь, что ты покупатель'}</h1>
+          </div>
+          <div className="pulseStepBadge">{isSellerQuestion ? '2 / 3' : '3 / 3'}</div>
+        </header>
+
+        <section className="pulseQuestionBlock productPriceBlock">
+          <h2>
+            {isSellerQuestion
+              ? `За сколько монет ты бы продавал ${selectedProduct.label}?`
+              : `За сколько монет ты бы покупал ${selectedProduct.label}?`}
+          </h2>
+          <p className="muted">
+            {isSellerQuestion
+              ? `Себестоимость: ${reference} монет. Ниже ${reference} продавать невыгодно.`
+              : `Бюджет покупателя: ${reference} монет. Чем ниже цена, тем больше монет останется.`}
+          </p>
+          <div className="productPriceControl">
+            <strong>{normalizedPrice} монет</strong>
+            <div className="priceStepper">
+              <button className="ghost square" onClick={() => setPrice(normalizedPrice - 1)}>-</button>
+              <input
+                value={normalizedPrice}
+                inputMode="numeric"
+                onChange={(event) => setPrice(event.target.value)}
+              />
+              <button className="ghost square" onClick={() => setPrice(normalizedPrice + 1)}>+</button>
+            </div>
+          </div>
+          <input
+            className="priceRange"
+            type="range"
+            min={priceMin}
+            max={priceMax}
+            value={normalizedPrice}
+            onChange={(event) => setPrice(event.target.value)}
+          />
+          <div className="rangeLabels">
+            <span>{priceMin}</span>
+            <span>{priceMax}</span>
+          </div>
+        </section>
+
+        <footer className="pulsePlayerFooter">
+          <span>Цена от {priceMin} до {priceMax}</span>
+          <button className={canSubmit ? 'primary big' : 'ghost big'} disabled={!canSubmit} onClick={submit}>
+            Сохранить цену
+          </button>
+        </footer>
+        {error && <p className="error">{error}</p>}
+      </section>
+    </Shell>
+  );
+}
+
+function ProductPulseSubmitted({ pulse }) {
+  const step = pulse.activeStep;
+  const selectedProduct = productPulseSelectedProduct(pulse);
+  return (
+    <Shell className="playerShell pulsePlayerShell">
+      <section className="panel narrow centeredPanel">
+        <p className="eyebrow gameTitle">{productPulseStepTitle(step)}</p>
+        <h1>Ответ сохранен</h1>
+        <p className="muted">
+          {step === PRODUCT_PULSE_PRODUCT_VOTE
+            ? 'Сейчас посмотрим, какой продукт выбрал класс.'
+            : `Сохранили ожидание цены для продукта: ${selectedProduct.label}.`}
+        </p>
+      </section>
+    </Shell>
+  );
 }
 
 function MarketPulsePlayerSurvey({ pulse, error }) {
@@ -889,9 +1082,20 @@ function WaitingRoom({ state }) {
           <span>{Math.floor(state.playerCount / 2)} пар</span>
           <span>{state.scenario?.shortTitle || 'Scenario'}</span>
         </div>
+        <ProductBadge pulse={state.productPulse} />
         <p className="muted">Ведущий запустит выбранный сценарий.</p>
       </section>
     </Shell>
+  );
+}
+
+function ProductBadge({ pulse }) {
+  if (!pulse?.selectedProduct) return null;
+  return (
+    <div className="productTextBadge">
+      <span>Товар</span>
+      <strong>{pulse.selectedProduct.label}</strong>
+    </div>
   );
 }
 
@@ -975,7 +1179,15 @@ function MarketScreen({ state, error }) {
           <section className={`roleCard marketRoleCard ${participant.role}`}>
             <span>Твоя роль</span>
             <strong>{marketRoleTitle(participant.role)}</strong>
+            <ProductBadge pulse={state.productPulse} />
             <p>{marketValueLabel(participant.role)}: {participant.value}</p>
+            {state.productPulse?.selectedProduct && (
+              <p className="turnCue">
+                {participant.role === 'buyer'
+                  ? `Покупай ${state.productPulse.selectedProduct.label} дешевле своего максимума.`
+                  : `Продавай ${state.productPulse.selectedProduct.label} дороже своего минимума.`}
+              </p>
+            )}
             {deal ? (
               <div className="marketDealMini">
                 <span>Сделка закрыта</span>
@@ -1207,7 +1419,15 @@ function DealScreen({ state, error }) {
           <section className={`roleCard ${me.role}`}>
             <span>Твоя роль</span>
             <strong>{me.role === 'buyer' ? 'Покупатель' : 'Продавец'}</strong>
+            <ProductBadge pulse={state.productPulse} />
             <p className="turnCue">{orderLabel}. {orderNote}</p>
+            {state.productPulse?.selectedProduct && (
+              <p>
+                {me.role === 'buyer'
+                  ? `Твоя цель: купить ${state.productPulse.selectedProduct.label}.`
+                  : `Твоя цель: продать ${state.productPulse.selectedProduct.label}.`}
+              </p>
+            )}
             <p>{me.partner ? `Партнер: ${me.partner.name}` : 'Пара назначается системой'}</p>
             <PairMemory pair={pair} />
           </section>
@@ -1433,7 +1653,11 @@ function resultFailureCopy(pair, currentPlayerId) {
   };
 }
 
-function resultFeedbackForPlayer(pair, me) {
+function productTradeLabel(productLabel) {
+  return productLabel || 'товар';
+}
+
+function resultFeedbackForPlayer(pair, me, productLabel = '') {
   const currentPlayerId = me?.playerId;
   if (pair?.deal) {
     const isBuyer = pair.buyer?.id === currentPlayerId;
@@ -1452,7 +1676,9 @@ function resultFeedbackForPlayer(pair, me) {
       benefit,
       partnerBenefit,
       price: pair.deal.price,
-      actionLine: isBuyer ? `Ты купил за ${formatNumber(pair.deal.price)}` : `Ты продал за ${formatNumber(pair.deal.price)}`,
+      actionLine: isBuyer
+        ? `Ты купил ${productTradeLabel(productLabel)} за ${formatNumber(pair.deal.price)}`
+        : `Ты продал ${productTradeLabel(productLabel)} за ${formatNumber(pair.deal.price)}`,
       privateLabel: isBuyer ? 'Твой максимум' : 'Твой минимум',
       privateValue: personalLimit,
       partnerVisible: pair.openData !== false,
@@ -1660,6 +1886,7 @@ function resultFeedbackForMarketPlayer(state) {
   const market = state.market;
   const participant = market?.participant;
   const deal = market?.deal;
+  const productLabel = state.productPulse?.selectedProduct?.label || '';
 
   if (participant && deal) {
     const isBuyer = participant.role === 'buyer';
@@ -1674,7 +1901,9 @@ function resultFeedbackForMarketPlayer(state) {
       benefit,
       partnerBenefit,
       price: deal.price,
-      actionLine: isBuyer ? `Ты купил за ${formatNumber(deal.price)}` : `Ты продал за ${formatNumber(deal.price)}`,
+      actionLine: isBuyer
+        ? `Ты купил ${productTradeLabel(productLabel)} за ${formatNumber(deal.price)}`
+        : `Ты продал ${productTradeLabel(productLabel)} за ${formatNumber(deal.price)}`,
       privateLabel: marketValueLabel(participant.role),
       privateValue: participant.value,
       partnerVisible: false,
@@ -1721,6 +1950,7 @@ function MarketPlayerResult({ state }) {
       >
         <p className="eyebrow gameTitle">Digital Market</p>
         <h1>{state.phase === 'game_over' ? 'Сценарий завершен' : 'Итог рынка'}</h1>
+        <ProductBadge pulse={state.productPulse} />
         {feedback.dealSuccess ? (
           <DealResultFeedback feedback={feedback} settled={settled} />
         ) : (
@@ -1735,7 +1965,7 @@ function PlayerResult({ state }) {
   const pair = state.pair || state.round?.result?.pairs?.find((item) => item.id === state.me?.pairId);
   const reducedMotion = useReducedMotion();
   const [settled, setSettled] = useState(reducedMotion);
-  const feedback = resultFeedbackForPlayer(pair, state.me);
+  const feedback = resultFeedbackForPlayer(pair, state.me, state.productPulse?.selectedProduct?.label || '');
   const badges = state.me?.lastBadges || state.me?.lastResult?.badges || [];
 
   useEffect(() => {
@@ -1759,6 +1989,7 @@ function PlayerResult({ state }) {
       >
         <p className="eyebrow gameTitle">Buy & Sell</p>
         <h1>{state.phase === 'game_over' ? 'Сценарий завершен' : 'Итоги пары'}</h1>
+        <ProductBadge pulse={state.productPulse} />
         {feedback.dealSuccess ? (
           <DealResultFeedback feedback={feedback} settled={settled} />
         ) : (
@@ -2103,6 +2334,7 @@ function TeacherApp({ state, error, setError }) {
       ) : (
       <section className="teacherSurveyGrid">
         <div className="teacherSurveyMain">
+          <ProductPulseTeacherPanel pulse={state.productPulse} phase={state.phase} historyCount={(state.history || []).length} />
           <MarketPulseTeacherPanel pulse={state.marketPulse} phase={state.phase} historyCount={(state.history || []).length} />
         </div>
 
@@ -2216,6 +2448,162 @@ function AiBriefList({ title, items = [], subdued = false }) {
         {items.map((item) => <li key={item}>{item}</li>)}
       </ul>
     </div>
+  );
+}
+
+function ProductPulseTeacherPanel({ pulse, phase, historyCount }) {
+  if (!pulse?.enabled && !pulse?.selectedProduct) {
+    return (
+      <section className="panel productTeacherPanel">
+        <div className="sectionHeader">
+          <div>
+            <p className="eyebrow">Продукт</p>
+            <h2>Выбор товара и цены</h2>
+          </div>
+          <button className="ghost" onClick={() => socket.emit('teacher_product_pulse_settings', { enabled: true })}>Включить</button>
+        </div>
+        <p className="muted">Выбор продукта отключен для занятия.</p>
+      </section>
+    );
+  }
+
+  const aggregates = pulse.aggregates || {};
+  const locked = pulse.lockedSteps || {};
+  const activeStep = pulse.activeStep;
+  const expected = aggregates.expectedCount || 0;
+  const canUseLobby = phase === 'lobby';
+  const canStartVote = canUseLobby && !activeStep && !locked[PRODUCT_PULSE_PRODUCT_VOTE];
+  const canStartSeller = canUseLobby && !activeStep && Boolean(pulse.selectedProduct) && !locked[PRODUCT_PULSE_SELLER_PRICE];
+  const canStartBuyer = canUseLobby && !activeStep && Boolean(pulse.selectedProduct) && locked[PRODUCT_PULSE_SELLER_PRICE] && !locked[PRODUCT_PULSE_BUYER_PRICE];
+  const canShowVote = Boolean(locked[PRODUCT_PULSE_PRODUCT_VOTE]);
+  const canShowPrice = Boolean(locked[PRODUCT_PULSE_BUYER_PRICE]);
+  const selectedProduct = productPulseSelectedProduct(pulse);
+  const leaders = pulse.tiebreakProducts?.length
+    ? pulse.tiebreakProducts
+    : (aggregates.productVoteDistribution || []).filter((item) => item.count === (aggregates.productVoteDistribution?.[0]?.count || 0) && item.count > 0);
+
+  return (
+    <section className="panel productTeacherPanel">
+      <div className="sectionHeader pulseTeacherHeader">
+        <div>
+          <p className="eyebrow">Продукт</p>
+          <h2>Выбор товара и цены</h2>
+        </div>
+        <div className="pulseHeaderActions">
+          <button className={activeStep === PRODUCT_PULSE_PRODUCT_VOTE ? 'warning active' : 'ghost'} disabled={!canStartVote} onClick={() => socket.emit('teacher_product_vote_start')}>
+            Голосование
+          </button>
+          <button className={activeStep === PRODUCT_PULSE_SELLER_PRICE ? 'warning active' : 'ghost'} disabled={!canStartSeller} onClick={() => socket.emit('teacher_product_price_start', { step: PRODUCT_PULSE_SELLER_PRICE })}>
+            Цена продавца
+          </button>
+          <button className={activeStep === PRODUCT_PULSE_BUYER_PRICE ? 'warning active' : 'ghost'} disabled={!canStartBuyer} onClick={() => socket.emit('teacher_product_price_start', { step: PRODUCT_PULSE_BUYER_PRICE })}>
+            Цена покупателя
+          </button>
+          <button className="ghost" disabled={!activeStep} onClick={() => socket.emit('teacher_product_pulse_close')}>
+            Закрыть шаг
+          </button>
+        </div>
+      </div>
+
+      <div className="pulseTeacherStats">
+        <Stat label="Голоса" value={`${aggregates.voteSubmitted || 0}/${expected}`} />
+        <Stat label="Продавцы" value={`${aggregates.sellerPriceSubmitted || 0}/${expected}`} />
+        <Stat label="Покупатели" value={`${aggregates.buyerPriceSubmitted || 0}/${expected}`} />
+        <Stat label="Продукт" value={pulse.selectedProduct?.label || 'не выбран'} />
+      </div>
+
+      {activeStep && (
+        <div className="pulseActiveNotice">
+          <strong>Открыт шаг: {productPulseStepTitle(activeStep)}</strong>
+          <span>Ученики видят текущий вопрос. Dashboard не показывает текущие варианты до закрытия шага.</span>
+        </div>
+      )}
+
+      {pulse.tiebreakRequired && (
+        <div className="productTieBreak">
+          <strong>Есть равенство голосов</strong>
+          <div>
+            {leaders.map((product) => (
+              <button key={product.id} className="warning" onClick={() => socket.emit('teacher_product_select', { productId: product.id })}>
+                Выбрать: {product.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="productSelectedBanner">
+        <span>Продукт занятия</span>
+        <strong>{pulse.selectedProduct ? selectedProduct.label : 'Пока не выбран'}</strong>
+      </div>
+
+      <div className="pulseSwitchRow">
+        <button
+          className={pulse.dashboardView === PRODUCT_DASHBOARD_VOTE ? 'warning active' : 'ghost'}
+          disabled={!canShowVote}
+          onClick={() => socket.emit('teacher_product_dashboard_view', { view: PRODUCT_DASHBOARD_VOTE })}
+        >
+          Показать выбор товара
+        </button>
+        <button
+          className={pulse.dashboardView === PRODUCT_DASHBOARD_PRICE ? 'warning active' : 'ghost'}
+          disabled={!canShowPrice}
+          onClick={() => socket.emit('teacher_product_dashboard_view', { view: PRODUCT_DASHBOARD_PRICE })}
+        >
+          Показать сравнение цен
+        </button>
+        <button
+          className={pulse.enabled ? 'warning active' : 'ghost'}
+          onClick={() => socket.emit('teacher_product_pulse_settings', { enabled: !pulse.enabled })}
+        >
+          {pulse.enabled ? 'Выбор продукта вкл' : 'Выбор продукта выкл'}
+        </button>
+      </div>
+
+      <div className="productTeacherGrid">
+        <ProductVoteDistribution items={aggregates.productVoteDistribution || []} />
+        <ProductPriceSnapshot pulse={pulse} historyCount={historyCount} />
+      </div>
+    </section>
+  );
+}
+
+function ProductVoteDistribution({ items = [] }) {
+  const visible = items.slice(0, 7);
+  const max = Math.max(1, visible[0]?.count || 0);
+  return (
+    <section className="productMiniPanel">
+      <div className="miniHeader">
+        <span>Голоса за продукт</span>
+        <strong>{visible[0]?.count || '-'}</strong>
+      </div>
+      <div className="pulseMiniBars">
+        {visible.map((item) => (
+          <div className="pulseMiniBar" key={item.id}>
+            <span>{item.label}</span>
+            <div><i style={{ width: `${Math.max(8, (item.count / max) * 100)}%` }} /></div>
+            <strong>{item.count}</strong>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ProductPriceSnapshot({ pulse, historyCount }) {
+  const aggregates = pulse.aggregates || {};
+  return (
+    <section className="productMiniPanel">
+      <div className="miniHeader">
+        <span>Ожидания цены</span>
+        <strong>{aggregates.completedPriceQuestions || 0}</strong>
+      </div>
+      <div className="productPriceLines">
+        <div><span>Продавцы</span><strong>{productStatLine(aggregates.sellerPriceStats)}</strong></div>
+        <div><span>Покупатели</span><strong>{productStatLine(aggregates.buyerPriceStats)}</strong></div>
+        <div><span>Сделки</span><strong>{historyCount ? productStatLine(aggregates.dealPriceStats) : 'игра еще не завершалась'}</strong></div>
+      </div>
+    </section>
   );
 }
 
@@ -3288,6 +3676,116 @@ function MarketPulseDashboard({ pulse }) {
   );
 }
 
+function ProductPulseDashboard({ pulse }) {
+  const aggregates = pulse?.aggregates || {};
+  const selectedProduct = productPulseSelectedProduct(pulse);
+  const expected = aggregates.expectedCount || 0;
+  const submitted = productPulseSubmittedCount(pulse);
+  const isVoteView = pulse?.dashboardView === PRODUCT_DASHBOARD_VOTE;
+  const isPriceView = pulse?.dashboardView === PRODUCT_DASHBOARD_PRICE;
+  const title = isPriceView
+    ? 'Как рынок изменил цену?'
+    : isVoteView
+      ? `Продукт занятия: ${selectedProduct.label}`
+      : pulse?.activeStep
+        ? productPulseStepTitle(pulse.activeStep)
+        : 'Продукт занятия';
+
+  return (
+    <main className="dashboardScreen pulseDashboardScreen">
+      <section className="pulseDashboard productDashboard">
+        <header className="pulseDashboardHeader">
+          <div>
+            <p className="eyebrow gameTitle">Buy & Sell</p>
+            <h1>{title}</h1>
+          </div>
+          <div className="dashboardMetric">
+            <span>Ответы</span>
+            <strong>{submitted}/{expected}</strong>
+          </div>
+        </header>
+
+        {isVoteView ? (
+          <div className="productDashboardGrid">
+            <section className="pulseBigDistribution accent">
+              <h2>Голоса класса</h2>
+              <div className="pulseBigBars">
+                {(aggregates.productVoteDistribution || []).slice(0, 7).map((item) => (
+                  <div className="pulseBigBar" key={item.id}>
+                    <span>{item.label}</span>
+                    <div>
+                      <i style={{ width: `${Math.max(10, (item.count / Math.max(1, aggregates.productVoteDistribution?.[0]?.count || 0)) * 100)}%` }} />
+                    </div>
+                    <strong>{item.count}</strong>
+                  </div>
+                ))}
+              </div>
+            </section>
+            <section className="productWinnerPanel">
+              <p className="eyebrow">Сегодня торгуем</p>
+              <strong>{selectedProduct.label}</strong>
+              <span>Товары пока показаны текстом. Позже здесь появятся картинки.</span>
+            </section>
+          </div>
+        ) : isPriceView ? (
+          <div className="productDashboardGrid prices">
+            <section className="productPriceBigPanel">
+              <p className="eyebrow">Стартовые ожидания класса</p>
+              <h2>{selectedProduct.label}</h2>
+              <div className="productPriceMetricGrid">
+                <div>
+                  <span>Продавцы хотели продавать</span>
+                  <strong>{productStatLine(aggregates.sellerPriceStats)}</strong>
+                </div>
+                <div>
+                  <span>Покупатели хотели покупать</span>
+                  <strong>{productStatLine(aggregates.buyerPriceStats)}</strong>
+                </div>
+                <div>
+                  <span>Разрыв ожиданий</span>
+                  <strong>{formatNumber(aggregates.initialBuyerSellerGap)}</strong>
+                </div>
+              </div>
+            </section>
+            <section className="productPriceBigPanel market">
+              <p className="eyebrow">После рынка</p>
+              <h2>Фактические цены</h2>
+              <div className="productPriceMetricGrid">
+                <div>
+                  <span>Цена сделок</span>
+                  <strong>{productStatLine(aggregates.dealPriceStats)}</strong>
+                </div>
+                <div>
+                  <span>Диапазон сделок</span>
+                  <strong>
+                    {aggregates.dealPriceStats?.count
+                      ? `${aggregates.dealPriceStats.min}-${aggregates.dealPriceStats.max}`
+                      : '-'}
+                  </strong>
+                </div>
+                <div>
+                  <span>Сделок</span>
+                  <strong>{aggregates.dealPriceStats?.count || 0}</strong>
+                </div>
+              </div>
+            </section>
+          </div>
+        ) : (
+          <section className="pulseDashboardWaiting">
+            <p className="eyebrow">{pulse?.activeStep ? productPulseStepTitle(pulse.activeStep) : 'Витрина'}</p>
+            <h2>{pulse?.activeStep ? 'Ответы собираются без показа вариантов' : 'Ведущий выберет экран продукта во вкладке «Опросы»'}</h2>
+            <p>
+              {pulse?.activeStep
+                ? 'Результаты появятся здесь после закрытия шага и выбора блока ведущим.'
+                : 'Можно показать выбор товара или финальное сравнение цен после двух стартовых вопросов.'}
+            </p>
+          </section>
+        )}
+      </section>
+    </main>
+  );
+}
+
 function PulseBigDistribution({ title, items = [], accent = false }) {
   const visible = items.slice(0, 8);
   const max = Math.max(1, visible[0]?.count || 0);
@@ -3366,6 +3864,14 @@ function DashboardApp({ state }) {
       ? Math.floor(state.playerCount / 2)
       : state.progress?.totalPairs ?? Math.floor(state.playerCount / 2)
     : '-';
+
+  if (
+    state?.dashboardView === 'summary'
+    && (state.productPulse?.activeStep || state.productPulse?.dashboardView)
+    && ['lobby', 'result', 'game_over'].includes(state.phase)
+  ) {
+    return <ProductPulseDashboard pulse={state.productPulse} />;
+  }
 
   if (state?.dashboardView === 'summary' && (state.marketPulse?.activePhase || state.marketPulse?.hasAnyResponses) && ['lobby', 'result', 'game_over'].includes(state.phase)) {
     return <MarketPulseDashboard pulse={state.marketPulse} />;
