@@ -282,6 +282,81 @@ test('product pulse compares initial price expectations with actual deal prices'
   assert.equal(pulse.aggregates.dealPriceStats.count, 1);
 });
 
+test('match fill bot is created and removed automatically in lobby', () => {
+  const game = createBuyAndSellGame();
+  const anya = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  let teacherState = game.publicStateForTeacher();
+  const matchBot = teacherState.players.find((player) => player.botType === 'match_fill_bot');
+
+  assert.equal(teacherState.humanPlayerCount, 1);
+  assert.equal(teacherState.matchFillBotActive, true);
+  assert.equal(matchBot.name, 'КексБот');
+  assert.equal(matchBot.botNameBase, 'Кекс');
+  assert.equal(matchBot.botDisplayName, 'КексБот');
+  assert.equal(matchBot.virtualLabel, 'КексБот');
+
+  const boris = game.addOrReconnectPlayer({ name: 'Борис' }).player;
+  teacherState = game.publicStateForTeacher();
+  assert.equal(teacherState.humanPlayerCount, 2);
+  assert.equal(teacherState.matchFillBotActive, false);
+  assert.equal(teacherState.players.some((player) => player.botType === 'match_fill_bot'), false);
+  assert.equal(teacherState.players.some((player) => player.id === anya.id), true);
+  assert.equal(teacherState.players.some((player) => player.id === boris.id), true);
+
+  assert.equal(game.removePlayers([boris.id]).ok, true);
+  teacherState = game.publicStateForTeacher();
+  const nextMatchBot = teacherState.players.find((player) => player.botType === 'match_fill_bot');
+  assert.equal(nextMatchBot.name, 'ПиксельБот');
+});
+
+test('match fill bot is visible to partner and acts without enabling test bots', () => {
+  const timers = createQueuedTimers();
+  const game = createBuyAndSellGame();
+  const human = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const bots = createBuyAndSellBotController({
+    game,
+    random: () => 0.1,
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer
+  });
+
+  assert.equal(game.start().ok, true);
+  const playerState = game.publicStateForPlayer(human.id);
+  assert.equal(playerState.me.partner.isBot, true);
+  assert.equal(playerState.me.partner.name.endsWith('Бот'), true);
+  assert.equal(playerState.me.partner.botDisplayName, playerState.me.partner.name);
+
+  const startingPair = game.publicStateForTeacher().pairs[0];
+  const fairPrice = Math.round((startingPair.sellerMin + startingPair.buyerMax) / 2);
+  if (startingPair.firstMoverId === human.id) {
+    assert.equal(game.submitOffer(human.id, fairPrice).ok, true);
+    bots.handleStateChanged();
+    timers.runAll();
+  } else {
+    bots.handleStateChanged();
+    timers.runAll();
+    assert.equal(game.acceptOffer(human.id).ok, true);
+  }
+
+  const teacherState = game.publicStateForTeacher();
+  const pair = teacherState.pairs[0];
+  const botPlayer = [pair.buyer, pair.seller].find((player) => player.isBot);
+  assert.equal(pair.status, 'deal');
+  assert.equal(botPlayer.botType, 'match_fill_bot');
+  assert.equal(game.publicStateForPlayer(botPlayer.id).me.badges.length, 0);
+});
+
+test('match fill bot is not created for the digital market scenario', () => {
+  const game = createBuyAndSellGame();
+  assert.equal(game.selectScenario('digital-market').ok, true);
+  game.addOrReconnectPlayer({ name: 'Аня' });
+
+  const teacherState = game.publicStateForTeacher();
+  assert.equal(teacherState.humanPlayerCount, 1);
+  assert.equal(teacherState.matchFillBotActive, false);
+  assert.equal(teacherState.players.some((player) => player.botType === 'match_fill_bot'), false);
+});
+
 test('starts scenario 1 by assigning buyer seller pairs with open data', () => {
   const game = createBuyAndSellGame();
   const buyer = game.addOrReconnectPlayer({ name: 'Аня' }).player;
@@ -494,7 +569,7 @@ test('scenario can be changed after final without resetting connected players', 
   assert.equal(game.start().ok, true);
 });
 
-test('odd player becomes observer for the training round', () => {
+test('odd player gets match fill partner for the training round', () => {
   const game = createBuyAndSellGame();
   game.addOrReconnectPlayer({ name: 'Аня' });
   game.addOrReconnectPlayer({ name: 'Борис' });
@@ -502,9 +577,10 @@ test('odd player becomes observer for the training round', () => {
   game.start();
 
   const extraState = game.publicStateForPlayer(extra.id);
-  assert.equal(extraState.me.role, 'observer');
-  assert.equal(extraState.pair, null);
-  assert.equal(extraState.progress.unpairedCount, 1);
+  assert.equal(extraState.me.partner.isBot, true);
+  assert.equal(extraState.me.partner.name.endsWith('Бот'), true);
+  assert.equal(extraState.pair.openData, true);
+  assert.equal(extraState.progress.unpairedCount, 0);
 });
 
 test('scenario 2 hides partner values from players and allows risky first offers', () => {
@@ -783,6 +859,10 @@ test('bot controller seeds 10 buy/sell pairs for simulation', () => {
   const lobbyState = game.publicStateForTeacher();
   assert.equal(lobbyState.playerCount, 20);
   assert.equal(lobbyState.players.every((player) => player.isBot), true);
+  assert.equal(lobbyState.players[0].name, 'КексБот');
+  assert.equal(lobbyState.players[19].name, 'КристаллБот');
+  assert.equal(new Set(lobbyState.players.map((player) => player.name)).size, 20);
+  assert.equal(lobbyState.players.every((player) => player.name.endsWith('Бот')), true);
 
   assert.equal(game.start().ok, true);
   const teacherState = game.publicStateForTeacher();

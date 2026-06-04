@@ -291,6 +291,7 @@ function collectPairDealBadges({ pair, players, scenario, history, now, eventsBy
   for (const playerId of pairPlayerIds) {
     const player = players[playerId];
     if (!player) continue;
+    if (player.isBot) continue;
     ensureBadgeState(player);
     const roleContext = positiveBenefitForPlayer(pair, playerId);
     if (!roleContext) continue;
@@ -342,6 +343,7 @@ function collectPairDealBadges({ pair, players, scenario, history, now, eventsBy
 
   if (
     proposer
+    && !proposer.isBot
     && scenarioAllowsBadge(scenario, 'good_first_offer')
     && firstOfferAccepted
     && pair.deal.buyerBenefit > 0
@@ -364,6 +366,7 @@ function collectOfferBadges({ pair, players, scenario, now, eventsByPlayer, roun
   if (!firstOfferIsFeasible(pair)) return;
   const proposer = players[pair.firstOffer?.proposerId];
   if (!proposer) return;
+  if (proposer.isBot) return;
   const roleContext = positiveBenefitForPlayer(pair, proposer.id) || {
     role: pair.buyer?.id === proposer.id ? 'buyer' : 'seller',
     benefit: null,

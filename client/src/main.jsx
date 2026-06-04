@@ -551,6 +551,7 @@ function buildSessionAnalytics(history = [], players = []) {
 
     const winnerEntry = [...roundProfits.entries()]
       .map(([playerId, profit]) => ({ player: playerMap.get(playerId), profit }))
+      .filter((entry) => !entry.player?.isBot)
       .sort((a, b) => b.profit - a.profit || a.player.name.localeCompare(b.player.name, 'ru'))[0] || null;
     if (winnerEntry?.player) winnerEntry.player.roundWins += 1;
 
@@ -583,16 +584,18 @@ function buildSessionAnalytics(history = [], players = []) {
     })
     .sort((a, b) => b.totalProfit - a.totalProfit || b.deals - a.deals || a.name.localeCompare(b.name, 'ru'));
 
-  const profits = playerList.map((player) => player.totalProfit);
-  const leader = playerList[0] || null;
-  const lastPlayer = playerList[playerList.length - 1] || null;
+  const publicPlayerList = playerList.filter((player) => !player.isBot);
+  const profits = publicPlayerList.map((player) => player.totalProfit);
+  const leader = publicPlayerList[0] || null;
+  const lastPlayer = publicPlayerList[publicPlayerList.length - 1] || null;
   const highlightBy = (selector, order = 'desc') => [...deals].sort((a, b) => (
     order === 'asc' ? selector(a) - selector(b) : selector(b) - selector(a)
   ))[0] || null;
 
   return {
     rounds,
-    players: playerList,
+    players: publicPlayerList,
+    virtualPlayers: playerList.filter((player) => player.isBot),
     deals,
     leader,
     lastPlayer,
@@ -603,12 +606,12 @@ function buildSessionAnalytics(history = [], players = []) {
     noOfferPairs,
     realizedSurplus,
     possibleSurplus,
-    averageProfit: playerList.length ? realizedSurplus / playerList.length : null,
+    averageProfit: publicPlayerList.length ? publicPlayerList.reduce((sum, player) => sum + player.totalProfit, 0) / publicPlayerList.length : null,
     medianProfit: median(profits),
     leaderGap: leader && lastPlayer ? leader.totalProfit - lastPlayer.totalProfit : null,
     dealRate: totalPairs > 0 ? completedDeals / totalPairs : 0,
     marketEfficiency: possibleSurplus > 0 ? realizedSurplus / possibleSurplus : 0,
-    averageDealsPerPlayer: playerList.length ? completedDeals * 2 / playerList.length : 0,
+    averageDealsPerPlayer: publicPlayerList.length ? publicPlayerList.reduce((sum, player) => sum + player.deals, 0) / publicPlayerList.length : 0,
     buyerProfit,
     sellerProfit,
     highlights: {
@@ -1099,6 +1102,20 @@ function ProductBadge({ pulse }) {
   );
 }
 
+function playerDisplayName(player) {
+  if (!player) return '-';
+  return player.isBot ? (player.botDisplayName || player.name || 'Бот') : player.name;
+}
+
+function VirtualPlayerNote({ player }) {
+  if (!player?.isBot) return null;
+  return (
+    <div className="virtualPlayerNote">
+      <p>Бот помогает завершить раунд, когда не хватает пары.</p>
+    </div>
+  );
+}
+
 function marketRoleTitle(role) {
   return role === 'buyer' ? 'Покупатель' : role === 'seller' ? 'Продавец' : 'Игрок';
 }
@@ -1428,7 +1445,8 @@ function DealScreen({ state, error }) {
                   : `Твоя цель: продать ${state.productPulse.selectedProduct.label}.`}
               </p>
             )}
-            <p>{me.partner ? `Партнер: ${me.partner.name}` : 'Пара назначается системой'}</p>
+            <p>{me.partner ? `Партнер: ${playerDisplayName(me.partner)}` : 'Пара назначается системой'}</p>
+            <VirtualPlayerNote player={me.partner} />
             <PairMemory pair={pair} />
           </section>
 
@@ -2923,23 +2941,34 @@ function BotControlPanel({ bots, phase }) {
   const normalizedPairs = Math.max(1, Math.min(maxPairs, Number(pairs) || 10));
   const canEditBots = phase === 'lobby';
   const hasBots = bots.botCount > 0;
+  const hasMatchFill = (bots.matchFillBotCount || 0) > 0;
+  const matchFillBotName = bots.matchFillBotName || 'Бот';
 
   return (
     <section className="panel botPanel">
       <div className="sectionHeader">
         <div>
-          <p className="eyebrow">Тестовые боты</p>
-          <h2>{bots.botPairs}/{normalizedPairs} пар</h2>
+          <p className="eyebrow">Боты</p>
+          <h2>{hasMatchFill ? `${matchFillBotName} добавлен` : `${bots.botPairs}/${normalizedPairs} пар`}</h2>
         </div>
       </div>
 
+      {hasMatchFill && (
+        <div className="botNotice">
+          <strong>{matchFillBotName} добавлен</strong>
+          <p>Живых игроков нечетное количество, поэтому система автоматически добавила бота для пары.</p>
+        </div>
+      )}
+
       <div className="botMetrics">
         <Stat label="Боты" value={bots.botCount} />
+        <Stat label="Авто-боты" value={bots.matchFillBotCount || 0} />
+        <Stat label="Тестовые" value={bots.testBotCount || 0} />
         <Stat label="Ходы" value={bots.pendingActions || 0} />
       </div>
 
       <label>
-        Пары для теста
+        Пары для теста/демо
         <select disabled={!canEditBots} value={normalizedPairs} onChange={(event) => setPairs(Number(event.target.value))}>
           {pairOptions.map((option) => (
             <option key={option} value={option}>{option} пар</option>
@@ -3188,8 +3217,8 @@ function PairTable({ pairs = [] }) {
           {pairs.map((pair) => (
             <tr key={pair.id}>
               <td>{pair.number}</td>
-              <td>{pair.buyer?.name || '-'}</td>
-              <td>{pair.seller?.name || '-'}</td>
+              <td>{playerDisplayName(pair.buyer)}</td>
+              <td>{playerDisplayName(pair.seller)}</td>
               <td>{roleLabel(pair.firstMoverRole)}</td>
               <td>{pair.deal?.price ?? pair.currentOffer?.price ?? pair.firstOffer?.price ?? '-'}</td>
               <td>{pair.deal?.buyerBenefit ?? '-'}</td>
@@ -3315,11 +3344,12 @@ function PlayerRoster({ players = [] }) {
             player.isBot ? 'bot' : ''
           ].filter(Boolean).join(' ')}
         >
-          <strong>{player.name}</strong>
+          <strong>{playerDisplayName(player)}</strong>
           <span>
             {player.isBot ? 'Бот · ' : ''}
             {roleLabel(player.role)}
             {player.marketValue != null ? ` · ${player.marketValue}` : ''}
+            {player.botRemovalPending ? ' · уйдет после раунда' : ''}
           </span>
         </div>
       ))}

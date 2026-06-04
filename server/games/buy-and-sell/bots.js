@@ -1,13 +1,15 @@
-import { PHASES } from './engine.js';
+import { BOT_NAME_BASE_POOL, PHASES, botDisplayNameFromBase } from './engine.js';
 
 const DEFAULT_TARGET_PAIRS = 10;
-const MAX_BOT_PAIRS = 30;
+const MAX_BOT_PAIRS = Math.floor(BOT_NAME_BASE_POOL.length / 2);
 const BOT_ID_PREFIX = 'bot-player-';
+const MATCH_FILL_BOT_TYPE = 'match_fill_bot';
+const TEST_BOT_TYPE = 'test_bot';
 
 const DEFAULT_BOT_SETTINGS = {
   acceptProbability: 0.72,
-  minActionDelayMs: 450,
-  maxActionDelayMs: 1400,
+  minActionDelayMs: 1000,
+  maxActionDelayMs: 3000,
   autoAdvanceDelayMs: 1200
 };
 
@@ -35,7 +37,7 @@ function actionDelay(settings, random) {
 }
 
 function botName(index) {
-  return `Бот ${String(index).padStart(2, '0')}`;
+  return botDisplayNameFromBase(BOT_NAME_BASE_POOL[index - 1] || `Запас${index}`);
 }
 
 function botId(index) {
@@ -46,11 +48,15 @@ function playerName(players, playerId) {
   return players.find((player) => player.id === playerId)?.name || 'Бот';
 }
 
+function playerById(players, playerId) {
+  return players.find((player) => player.id === playerId) || null;
+}
+
 function botIndexFromPlayer(player) {
   const idMatch = String(player.id || '').match(/^bot-player-(\d+)$/);
   if (idMatch) return Number(idMatch[1]);
-  const nameMatch = String(player.name || '').match(/^Бот\s+(\d+)$/);
-  return nameMatch ? Number(nameMatch[1]) : null;
+  const poolIndex = BOT_NAME_BASE_POOL.findIndex((base) => player.name === botDisplayNameFromBase(base));
+  return poolIndex >= 0 ? poolIndex + 1 : null;
 }
 
 function nextBotIndex(players, reservedIndexes) {
@@ -112,6 +118,21 @@ export function createBuyAndSellBotController({
     return currentBotPlayers(state).some((player) => player.id === playerId);
   }
 
+  function shouldBotAct(playerId, state = currentState()) {
+    if (!playerId || !isBotPlayer(playerId, state)) return false;
+    if (enabled) return true;
+    return playerById(state.players || [], playerId)?.botType === MATCH_FILL_BOT_TYPE;
+  }
+
+  function botTypeCounts(state = currentState()) {
+    const bots = currentBotPlayers(state);
+    return {
+      matchFill: bots.filter((player) => player.botType === MATCH_FILL_BOT_TYPE).length,
+      test: bots.filter((player) => player.botType === TEST_BOT_TYPE || !player.botType).length,
+      demo: bots.filter((player) => player.botType === 'demo_bot').length
+    };
+  }
+
   function clearScheduledActions(prefixes = null) {
     for (const [key, timer] of scheduledActions.entries()) {
       if (!prefixes || prefixes.some((prefix) => key.startsWith(prefix))) {
@@ -131,14 +152,18 @@ export function createBuyAndSellBotController({
   }
 
   function recordAction(action, result = {}) {
-    lastAction = {
+    const normalizedAction = {
       ...action,
+      is_bot: action.is_bot ?? (action.isBot ? true : undefined)
+    };
+    lastAction = {
+      ...normalizedAction,
       ok: Boolean(result.ok),
       error: result.error || null,
-      message: formatAction(action),
+      message: formatAction(normalizedAction),
       at: Date.now()
     };
-    onLog(action.event || 'bot_action', { action: lastAction, result });
+    onLog(normalizedAction.event || 'bot_action', { action: lastAction, result });
   }
 
   function addBots({ pairs = targetPairs } = {}) {
@@ -147,9 +172,15 @@ export function createBuyAndSellBotController({
       return { error: 'Ботов можно добавлять только в лобби.' };
     }
 
+    const requestedPairs = Number(pairs ?? targetPairs);
+    if (Number.isFinite(requestedPairs) && requestedPairs * 2 > BOT_NAME_BASE_POOL.length) {
+      return { error: 'Для большего числа ботов нужен расширенный пул имен.' };
+    }
+
     targetPairs = normalizeTargetPairs(pairs);
     const targetPlayers = targetPairs * 2;
-    const existingBots = currentBotPlayers(state);
+    const existingBots = currentBotPlayers(state)
+      .filter((player) => player.botType !== MATCH_FILL_BOT_TYPE);
     const players = state.players || [];
     const reservedIds = new Set(players.map((player) => player.id));
     const reservedNames = new Set(players.map((player) => player.name));
@@ -163,7 +194,13 @@ export function createBuyAndSellBotController({
       const name = botName(index);
       if (reservedIds.has(playerId) || reservedNames.has(name)) continue;
 
-      const result = game.addOrReconnectPlayer({ name, playerId, isBot: true });
+      const result = game.addOrReconnectPlayer({
+        name,
+        playerId,
+        isBot: true,
+        botType: TEST_BOT_TYPE,
+        botNameBase: BOT_NAME_BASE_POOL[index - 1]
+      });
       if (result.error) return { error: result.error, addedPlayers };
 
       reservedIds.add(playerId);
@@ -218,13 +255,19 @@ export function createBuyAndSellBotController({
 
   function chooseOfferPrice(pair, state, playerId = pair.turnPlayerId) {
     const role = roleForPlayer(pair, playerId);
+    const bot = playerById(state.players || [], playerId);
+    const useFairMidpoint = bot?.botType === MATCH_FILL_BOT_TYPE || bot?.botProfile === 'fair_midpoint';
     if (state.scenario?.openData === false) {
       if (role === 'buyer') {
-        return randomInteger(state.settings.sellerMin, pair.buyerMax, random);
+        const min = state.settings.sellerMin;
+        const max = pair.buyerMax;
+        return useFairMidpoint ? Math.round((min + max) / 2) : randomInteger(min, max, random);
       }
-      return randomInteger(pair.sellerMin, Math.max(pair.sellerMin, state.settings.buyerMax), random);
+      const min = pair.sellerMin;
+      const max = Math.max(pair.sellerMin, state.settings.buyerMax);
+      return useFairMidpoint ? Math.round((min + max) / 2) : randomInteger(min, max, random);
     }
-    return randomInteger(pair.sellerMin, pair.buyerMax, random);
+    return useFairMidpoint ? Math.round((pair.sellerMin + pair.buyerMax) / 2) : randomInteger(pair.sellerMin, pair.buyerMax, random);
   }
 
   function marketParticipant(state, playerId) {
@@ -292,7 +335,7 @@ export function createBuyAndSellBotController({
 
     const pair = state.pairs.find((item) => item.id === pairId);
     const playerId = requestedPlayerId || pair?.turnPlayerId;
-    if (!pair || pair.currentOffer || pair.status !== 'waiting_offer' || !isBotPlayer(playerId, state)) return;
+    if (!pair || pair.currentOffer || pair.status !== 'waiting_offer' || !shouldBotAct(playerId, state)) return;
     if (pair.turnPlayerId && pair.turnPlayerId !== playerId) return;
 
     const price = chooseOfferPrice(pair, state, playerId);
@@ -304,6 +347,8 @@ export function createBuyAndSellBotController({
       pairId,
       pairNumber: pair.number,
       playerId,
+      isBot: true,
+      botType: playerById(state.players, playerId)?.botType || null,
       playerName: playerName(state.players, playerId),
       price
     }, result);
@@ -316,7 +361,7 @@ export function createBuyAndSellBotController({
 
     const pair = state.pairs.find((item) => item.id === pairId);
     const offer = pair?.currentOffer;
-    if (!pair || !offer || offer.id !== offerId || !isBotPlayer(offer.responderId, state)) return;
+    if (!pair || !offer || offer.id !== offerId || !shouldBotAct(offer.responderId, state)) return;
 
     const canAccept = pair.dealPossible !== false;
     const canCounterOffer = (pair.offerActionsCount || 0) < (pair.maxOffers || 1);
@@ -333,6 +378,8 @@ export function createBuyAndSellBotController({
       pairId,
       pairNumber: pair.number,
       playerId: offer.responderId,
+      isBot: true,
+      botType: playerById(state.players, offer.responderId)?.botType || null,
       playerName: playerName(state.players, offer.responderId),
       price: offer.price,
       accepted
@@ -345,7 +392,7 @@ export function createBuyAndSellBotController({
     if (state.phase !== PHASES.DECISION || state.isPaused || state.roundNumber !== roundNumber || !state.scenario?.market) return;
 
     const participant = marketParticipant(state, playerId);
-    if (!participant || participant.status !== 'active' || !isBotPlayer(playerId, state)) return;
+    if (!participant || participant.status !== 'active' || !shouldBotAct(playerId, state)) return;
 
     const acceptableOffers = acceptableMarketOffers(state, participant);
     if (acceptableOffers.length && random() < botSettings.acceptProbability) {
@@ -356,6 +403,8 @@ export function createBuyAndSellBotController({
         type: 'market_accept',
         roundNumber,
         playerId,
+        isBot: true,
+        botType: playerById(state.players, playerId)?.botType || null,
         playerName: playerName(state.players, playerId),
         offerId: offer.id,
         price: offer.price,
@@ -377,6 +426,8 @@ export function createBuyAndSellBotController({
       type: 'market_offer',
       roundNumber,
       playerId,
+      isBot: true,
+      botType: playerById(state.players, playerId)?.botType || null,
       playerName: playerName(state.players, playerId),
       price
     }, result);
@@ -398,9 +449,10 @@ export function createBuyAndSellBotController({
 
   function handleStateChanged() {
     const state = currentState();
-    currentBotPlayers(state);
+    const bots = currentBotPlayers(state);
+    const hasAutoMatchFillBot = bots.some((player) => player.botType === MATCH_FILL_BOT_TYPE);
 
-    if (!enabled) {
+    if (!enabled && !hasAutoMatchFillBot) {
       clearScheduledActions();
       return;
     }
@@ -411,7 +463,7 @@ export function createBuyAndSellBotController({
     if (state.phase === PHASES.DECISION && !state.isPaused) {
       if (state.scenario?.market) {
         for (const participant of state.market?.participants || []) {
-          if (participant.status !== 'active' || !isBotPlayer(participant.playerId, state)) continue;
+          if (participant.status !== 'active' || !shouldBotAct(participant.playerId, state)) continue;
           scheduleAction(
             `market:${state.roundNumber}:${participant.playerId}`,
             actionDelay(botSettings, random),
@@ -423,7 +475,7 @@ export function createBuyAndSellBotController({
 
       for (const pair of state.pairs || []) {
         const turnPlayerId = pair.turnPlayerId || openFirstBotPlayerId(pair, state);
-        if (pair.status === 'waiting_offer' && !pair.currentOffer && isBotPlayer(turnPlayerId, state)) {
+        if (pair.status === 'waiting_offer' && !pair.currentOffer && shouldBotAct(turnPlayerId, state)) {
           scheduleAction(
             `offer:${state.roundNumber}:${pair.id}:${turnPlayerId}`,
             actionDelay(botSettings, random),
@@ -431,7 +483,7 @@ export function createBuyAndSellBotController({
           );
         }
 
-        if (pair.status === 'offer_pending' && pair.currentOffer && isBotPlayer(pair.currentOffer.responderId, state)) {
+        if (pair.status === 'offer_pending' && pair.currentOffer && shouldBotAct(pair.currentOffer.responderId, state)) {
           scheduleAction(
             `response:${state.roundNumber}:${pair.currentOffer.id}`,
             actionDelay(botSettings, random),
@@ -461,6 +513,7 @@ export function createBuyAndSellBotController({
 
   function publicState() {
     const bots = currentBotPlayers();
+    const counts = botTypeCounts();
     return {
       enabled,
       autoAdvance,
@@ -468,6 +521,11 @@ export function createBuyAndSellBotController({
       targetPlayers: targetPairs * 2,
       maxPairs: MAX_BOT_PAIRS,
       botCount: bots.length,
+      matchFillBotName: bots.find((player) => player.botType === MATCH_FILL_BOT_TYPE)?.botDisplayName || null,
+      matchFillBotCount: counts.matchFill,
+      testBotCount: counts.test,
+      demoBotCount: counts.demo,
+      classroomAutoActive: counts.matchFill > 0,
       botPairs: Math.floor(bots.length / 2),
       pendingActions: scheduledActions.size,
       lastAction
