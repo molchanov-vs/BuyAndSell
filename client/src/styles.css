@@ -377,8 +377,85 @@ label {
   gap: 8px;
 }
 
-.productChipGrid .surveyChip {
-  min-width: 170px;
+.productChoiceGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 10px;
+}
+
+.productOptionCard {
+  min-height: 164px;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 8px;
+  justify-items: center;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid rgba(164, 194, 196, 0.24);
+  border-radius: 8px;
+  background: rgba(9, 24, 39, 0.78);
+  color: #edf8f6;
+  font-size: 16px;
+  font-weight: 950;
+}
+
+.productOptionCard.selected {
+  border-color: rgba(77, 216, 232, 0.85);
+  background: rgba(77, 216, 232, 0.18);
+  box-shadow: 0 0 0 2px rgba(77, 216, 232, 0.28) inset;
+}
+
+.productOptionCard:disabled {
+  opacity: 0.48;
+}
+
+.productImage {
+  width: min(100%, 104px);
+  aspect-ratio: 1;
+  display: block;
+  object-fit: contain;
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.26));
+}
+
+.productImageFallback {
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(164, 194, 196, 0.24);
+  border-radius: 8px;
+  background: rgba(164, 194, 196, 0.12);
+  color: #bbf7d0;
+  font-size: 36px;
+  font-weight: 950;
+}
+
+.productOptionCard span {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
+  line-height: 1.15;
+}
+
+.productQuestionTitle {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: center;
+}
+
+.productQuestionTitle .eyebrow {
+  grid-column: 2;
+}
+
+.productQuestionTitle h1 {
+  grid-column: 2;
+}
+
+.productHeaderImage {
+  grid-row: 1 / span 2;
+  width: 74px;
+  aspect-ratio: 1;
+  object-fit: contain;
 }
 
 .surveyChip {
@@ -1924,6 +2001,23 @@ label {
   background: rgba(34, 197, 94, 0.1);
 }
 
+.productSelectedBanner {
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+}
+
+.productSelectedBanner > span,
+.productSelectedBanner > strong {
+  grid-column: 2;
+}
+
+.productBannerImage {
+  grid-row: 1 / span 2;
+  width: 64px;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+
 .productSelectedBanner span,
 .productTieBreak span,
 .productPriceLines span {
@@ -1945,6 +2039,18 @@ label {
   gap: 8px;
 }
 
+.productTieBreakButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.productTinyImage {
+  width: 30px;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+
 .productPriceLines {
   display: grid;
   gap: 8px;
@@ -1962,13 +2068,19 @@ label {
   width: max-content;
   max-width: 100%;
   display: inline-grid;
-  grid-template-columns: auto minmax(0, auto);
-  align-items: baseline;
+  grid-template-columns: 34px auto minmax(0, auto);
+  align-items: center;
   gap: 8px;
   padding: 8px 10px;
   border: 1px solid rgba(34, 197, 94, 0.28);
   border-radius: 8px;
   background: rgba(34, 197, 94, 0.1);
+}
+
+.productBadgeImage {
+  width: 34px;
+  aspect-ratio: 1;
+  object-fit: contain;
 }
 
 .productTextBadge span {
@@ -2043,6 +2155,27 @@ label {
   overflow: hidden;
   color: #dbeeed;
   font-weight: 800;
+}
+
+.productLabelWithImage {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.productLabelWithImage b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: inherit;
+}
+
+.productThumb {
+  width: 34px;
+  aspect-ratio: 1;
+  object-fit: contain;
 }
 
 .pulseWordLabel {
@@ -2500,6 +2633,14 @@ label {
   background: rgba(34, 197, 94, 0.12);
 }
 
+.productWinnerImage {
+  width: min(260px, 42vw);
+  aspect-ratio: 1;
+  justify-self: center;
+  object-fit: contain;
+  filter: drop-shadow(0 22px 30px rgba(0, 0, 0, 0.28));
+}
+
 .productWinnerPanel strong {
   color: #bbf7d0;
   font-size: clamp(54px, 7vw, 96px);
@@ -2527,6 +2668,13 @@ label {
   margin-bottom: 0;
   font-size: clamp(34px, 4vw, 58px);
   line-height: 1;
+}
+
+.productPriceHeroImage {
+  width: min(170px, 32vw);
+  aspect-ratio: 1;
+  justify-self: start;
+  object-fit: contain;
 }
 
 .productPriceMetricGrid {
@@ -2582,12 +2730,16 @@ label {
 }
 
 .pulseBigBar {
-  grid-template-columns: minmax(120px, 0.72fr) minmax(0, 1fr) 54px;
+  grid-template-columns: minmax(170px, 0.72fr) minmax(0, 1fr) 54px;
   gap: 14px;
 }
 
 .pulseBigBar span {
   font-size: clamp(18px, 1.8vw, 26px);
+}
+
+.pulseBigBar .productThumb {
+  width: clamp(40px, 4vw, 58px);
 }
 
 .pulseBigBar div {

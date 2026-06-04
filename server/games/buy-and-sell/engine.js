@@ -400,9 +400,12 @@ const MARKET_PULSE_ASSOCIATION_LABELS = new Map(MARKET_PULSE_CONFIG.associationO
 const MARKET_PULSE_EMOTION_LABELS = new Map(MARKET_PULSE_CONFIG.emotionOptions.map((option) => [option.id, option.label]));
 
 function normalizeProductOption(option) {
+  const label = cleanSurveyText(option?.label, 64);
   return {
     id: cleanSurveyText(option?.id, 48),
-    label: cleanSurveyText(option?.label, 64)
+    label,
+    imageUrl: cleanSurveyText(option?.imageUrl, 180),
+    imageAlt: cleanSurveyText(option?.imageAlt || label, 80)
   };
 }
 
@@ -441,6 +444,7 @@ function normalizeProductPulseConfig(raw = {}) {
 const PRODUCT_PULSE_CONFIG = normalizeProductPulseConfig(productPulseConfig);
 const PRODUCT_PULSE_PRODUCT_IDS = new Set(PRODUCT_PULSE_CONFIG.products.map((product) => product.id));
 const PRODUCT_PULSE_PRODUCT_LABELS = new Map(PRODUCT_PULSE_CONFIG.products.map((product) => [product.id, product.label]));
+const PRODUCT_PULSE_PRODUCTS_BY_ID = new Map(PRODUCT_PULSE_CONFIG.products.map((product) => [product.id, product]));
 
 function createInitialMarketPulseState() {
   return {
@@ -758,10 +762,12 @@ function productPulseResponseList(pulse) {
 
 function selectedProductFromPulse(pulse) {
   const selectedId = pulse?.selectedProductId || null;
-  const label = selectedId ? PRODUCT_PULSE_PRODUCT_LABELS.get(selectedId) : null;
-  if (selectedId && label) return { id: selectedId, label };
+  const product = selectedId ? PRODUCT_PULSE_PRODUCTS_BY_ID.get(selectedId) : null;
+  if (selectedId && product) return { ...product };
 
   const defaultId = PRODUCT_PULSE_CONFIG.defaultProductId;
+  const defaultProduct = PRODUCT_PULSE_PRODUCTS_BY_ID.get(defaultId);
+  if (defaultProduct) return { ...defaultProduct, fallback: true };
   return {
     id: defaultId,
     label: PRODUCT_PULSE_PRODUCT_LABELS.get(defaultId) || 'товар',
@@ -780,6 +786,8 @@ function productVoteDistribution(pulse) {
     .map((product) => ({
       id: product.id,
       label: product.label,
+      imageUrl: product.imageUrl,
+      imageAlt: product.imageAlt,
       count: counts.get(product.id) || 0
     }))
     .sort((left, right) => right.count - left.count || left.label.localeCompare(right.label, 'ru'));
@@ -3563,8 +3571,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       defaultProduct: selectedProduct,
       tiebreakRequired: state.productPulse.tiebreakRequired,
       tiebreakProducts: (state.productPulse.tiebreakProductIds || []).map((id) => ({
-        id,
-        label: PRODUCT_PULSE_PRODUCT_LABELS.get(id) || id
+        ...(PRODUCT_PULSE_PRODUCTS_BY_ID.get(id) || { id, label: PRODUCT_PULSE_PRODUCT_LABELS.get(id) || id })
       })),
       tiebreakMethod: state.productPulse.tiebreakMethod,
       lockedSteps: state.productPulse.lockedSteps,

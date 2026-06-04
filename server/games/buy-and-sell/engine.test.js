@@ -218,7 +218,7 @@ test('product pulse stores votes privately and auto-selects the leading product'
   );
   assert.equal(game.submitProductPulseResponse(anya.id, { selectedProductIds: ['ice-cream', 'carrot'] }).ok, true);
   assert.equal(game.submitProductPulseResponse(boris.id, { selectedProductIds: ['ice-cream', 'candy'] }).ok, true);
-  assert.equal(game.submitProductPulseResponse(vika.id, { selectedProductIds: ['ice-cream', 'lemonade'] }).ok, true);
+  assert.equal(game.submitProductPulseResponse(vika.id, { selectedProductIds: ['ice-cream', 'banana'] }).ok, true);
 
   const dashboardDuringVote = game.publicStateForDashboard().productPulse;
   assert.deepEqual(dashboardDuringVote.aggregates.productVoteDistribution, []);
@@ -228,8 +228,10 @@ test('product pulse stores votes privately and auto-selects the leading product'
   assert.equal(closed.ok, true);
   const productPulse = game.publicStateForTeacher().productPulse;
   assert.equal(productPulse.selectedProduct.label, 'мороженое');
+  assert.equal(productPulse.selectedProduct.imageUrl, '/media/products/ice-cream-512.png');
   assert.equal(productPulse.tiebreakRequired, false);
   assert.equal(productPulse.aggregates.productVoteDistribution[0].label, 'мороженое');
+  assert.equal(productPulse.aggregates.productVoteDistribution[0].imageUrl, '/media/products/ice-cream-512.png');
   assert.equal(productPulse.aggregates.productVoteDistribution[0].count, 3);
 });
 
@@ -240,11 +242,12 @@ test('product pulse lets facilitator resolve a tie', () => {
 
   assert.equal(game.startProductVote().ok, true);
   assert.equal(game.submitProductPulseResponse(anya.id, { selectedProductIds: ['ice-cream', 'carrot'] }).ok, true);
-  assert.equal(game.submitProductPulseResponse(boris.id, { selectedProductIds: ['candy', 'lemonade'] }).ok, true);
+  assert.equal(game.submitProductPulseResponse(boris.id, { selectedProductIds: ['candy', 'banana'] }).ok, true);
   assert.equal(game.closeProductPulseStep().tiebreakRequired, true);
 
   const tied = game.publicStateForTeacher().productPulse.tiebreakProducts.map((product) => product.id);
-  assert.deepEqual(tied.sort(), ['candy', 'carrot', 'ice-cream', 'lemonade'].sort());
+  assert.deepEqual(tied.sort(), ['banana', 'candy', 'carrot', 'ice-cream'].sort());
+  assert.equal(game.publicStateForTeacher().productPulse.tiebreakProducts[0].imageUrl.startsWith('/media/products/'), true);
   assert.equal(game.selectProductPulseProduct('carrot').ok, true);
   assert.equal(game.publicStateForTeacher().productPulse.selectedProduct.label, 'морковка');
 });

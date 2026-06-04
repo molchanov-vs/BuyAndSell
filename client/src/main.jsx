@@ -287,6 +287,34 @@ function productPulseSelectedProduct(pulse) {
   return pulse?.selectedProduct || pulse?.defaultProduct || { label: 'товар' };
 }
 
+function ProductImage({ product, className = 'productImage' }) {
+  if (!product?.imageUrl) {
+    return (
+      <span className={`${className} productImageFallback`} aria-hidden="true">
+        {(product?.label || 'товар').trim().slice(0, 1).toUpperCase()}
+      </span>
+    );
+  }
+  return (
+    <img
+      className={className}
+      src={product.imageUrl}
+      alt={product.imageAlt || product.label || 'товар'}
+      loading="lazy"
+      decoding="async"
+    />
+  );
+}
+
+function ProductLabel({ product }) {
+  return (
+    <span className="productLabelWithImage">
+      <ProductImage product={product} className="productThumb" />
+      <b>{product?.label || 'товар'}</b>
+    </span>
+  );
+}
+
 function productPulseSubmittedCount(pulse) {
   const aggregates = pulse?.aggregates || {};
   if (pulse?.activeStep === PRODUCT_PULSE_PRODUCT_VOTE) return aggregates.voteSubmitted || 0;
@@ -805,16 +833,17 @@ function ProductPulsePlayerSurvey({ pulse, error }) {
 
           <section className="pulseQuestionBlock productVoteBlock">
             <h2>Выбери {minSelections}-{maxSelections} продукта</h2>
-            <div className="chipGrid productChipGrid">
+            <div className="productChoiceGrid">
               {(config.products || []).map((product) => (
                 <button
                   key={product.id}
                   type="button"
-                  className={selectedIds.includes(product.id) ? 'surveyChip selected' : 'surveyChip'}
+                  className={selectedIds.includes(product.id) ? 'productOptionCard selected' : 'productOptionCard'}
                   disabled={!selectedIds.includes(product.id) && selectedIds.length >= maxSelections}
                   onClick={() => toggleProduct(product.id)}
                 >
-                  {product.label}
+                  <ProductImage product={product} />
+                  <span>{product.label}</span>
                 </button>
               ))}
             </div>
@@ -838,7 +867,8 @@ function ProductPulsePlayerSurvey({ pulse, error }) {
     <Shell className="playerShell pulsePlayerShell">
       <section className="panel pulsePlayerPanel">
         <header className="pulsePlayerHeader">
-          <div>
+          <div className="productQuestionTitle">
+            <ProductImage product={selectedProduct} className="productHeaderImage" />
             <p className="eyebrow gameTitle">{selectedProduct.label}</p>
             <h1>{isSellerQuestion ? 'Представь, что ты продавец' : 'Представь, что ты покупатель'}</h1>
           </div>
@@ -1094,10 +1124,12 @@ function WaitingRoom({ state }) {
 
 function ProductBadge({ pulse }) {
   if (!pulse?.selectedProduct) return null;
+  const product = pulse.selectedProduct;
   return (
     <div className="productTextBadge">
+      <ProductImage product={product} className="productBadgeImage" />
       <span>Товар</span>
-      <strong>{pulse.selectedProduct.label}</strong>
+      <strong>{product.label}</strong>
     </div>
   );
 }
@@ -2542,8 +2574,9 @@ function ProductPulseTeacherPanel({ pulse, phase, historyCount }) {
           <strong>Есть равенство голосов</strong>
           <div>
             {leaders.map((product) => (
-              <button key={product.id} className="warning" onClick={() => socket.emit('teacher_product_select', { productId: product.id })}>
-                Выбрать: {product.label}
+              <button key={product.id} className="warning productTieBreakButton" onClick={() => socket.emit('teacher_product_select', { productId: product.id })}>
+                <ProductImage product={product} className="productTinyImage" />
+                <span>Выбрать: {product.label}</span>
               </button>
             ))}
           </div>
@@ -2551,6 +2584,7 @@ function ProductPulseTeacherPanel({ pulse, phase, historyCount }) {
       )}
 
       <div className="productSelectedBanner">
+        {pulse.selectedProduct && <ProductImage product={selectedProduct} className="productBannerImage" />}
         <span>Продукт занятия</span>
         <strong>{pulse.selectedProduct ? selectedProduct.label : 'Пока не выбран'}</strong>
       </div>
@@ -2598,7 +2632,7 @@ function ProductVoteDistribution({ items = [] }) {
       <div className="pulseMiniBars">
         {visible.map((item) => (
           <div className="pulseMiniBar" key={item.id}>
-            <span>{item.label}</span>
+            <ProductLabel product={item} />
             <div><i style={{ width: `${Math.max(8, (item.count / max) * 100)}%` }} /></div>
             <strong>{item.count}</strong>
           </div>
@@ -3742,7 +3776,7 @@ function ProductPulseDashboard({ pulse }) {
               <div className="pulseBigBars">
                 {(aggregates.productVoteDistribution || []).slice(0, 7).map((item) => (
                   <div className="pulseBigBar" key={item.id}>
-                    <span>{item.label}</span>
+                    <ProductLabel product={item} />
                     <div>
                       <i style={{ width: `${Math.max(10, (item.count / Math.max(1, aggregates.productVoteDistribution?.[0]?.count || 0)) * 100)}%` }} />
                     </div>
@@ -3753,14 +3787,16 @@ function ProductPulseDashboard({ pulse }) {
             </section>
             <section className="productWinnerPanel">
               <p className="eyebrow">Сегодня торгуем</p>
+              <ProductImage product={selectedProduct} className="productWinnerImage" />
               <strong>{selectedProduct.label}</strong>
-              <span>Товары пока показаны текстом. Позже здесь появятся картинки.</span>
+              <span>Выбранный товар будет использоваться в вопросах цены и обсуждении сделок.</span>
             </section>
           </div>
         ) : isPriceView ? (
           <div className="productDashboardGrid prices">
             <section className="productPriceBigPanel">
               <p className="eyebrow">Стартовые ожидания класса</p>
+              <ProductImage product={selectedProduct} className="productPriceHeroImage" />
               <h2>{selectedProduct.label}</h2>
               <div className="productPriceMetricGrid">
                 <div>
