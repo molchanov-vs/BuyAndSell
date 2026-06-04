@@ -1,0 +1,39 @@
+{
+  "title": "Market Association Pulse",
+  "maxAssociationSelections": 3,
+  "customTextMaxLength": 80,
+  "associationOptions": [
+    { "id": "shopping", "label": "покупки" },
+    { "id": "sellers", "label": "продавцы" },
+    { "id": "buyers", "label": "покупатели" },
+    { "id": "prices", "label": "цены" },
+    { "id": "bargaining", "label": "торг" },
+    { "id": "money", "label": "деньги" },
+    { "id": "benefit", "label": "выгода" },
+    { "id": "choice", "label": "выбор" },
+    { "id": "competition", "label": "конкуренция" },
+    { "id": "risk", "label": "риск" },
+    { "id": "trust", "label": "доверие" },
+    { "id": "deception", "label": "обман" },
+    { "id": "rules", "label": "правила" },
+    { "id": "fairness", "label": "справедливость" },
+    { "id": "agreement", "label": "договориться" },
+    { "id": "noise", "label": "шум" },
+    { "id": "queue", "label": "очередь" },
+    { "id": "goods", "label": "товары" }
+  ],
+  "emotionOptions": [
+    { "id": "interesting", "label": "интересно" },
+    { "id": "exciting", "label": "азартно" },
+    { "id": "calm", "label": "спокойно" },
+    { "id": "unclear", "label": "непонятно" },
+    { "id": "anxious", "label": "немного тревожно" },
+    { "id": "noisy", "label": "шумно" },
+    { "id": "boring", "label": "скучно" },
+    { "id": "unfair", "label": "несправедливо" },
+    { "id": "want_to_win", "label": "хочется выиграть" },
+    { "id": "want_to_try", "label": "хочется попробовать" },
+    { "id": "hard", "label": "сложно" },
+    { "id": "fun", "label": "весело" }
+  ]
+}

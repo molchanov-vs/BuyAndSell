@@ -3,6 +3,7 @@ import { createBuyAndSellBotController } from './bots.js';
 import { isTeacherPasswordValid } from '../../platform/teacherAuth.js';
 import { createEventLogger } from '../../platform/eventLog.js';
 import { generateAiInsights } from '../../platform/aiInsights.js';
+import { moderateMarketPulseText } from '../../platform/marketPulseModeration.js';
 
 export function attachBuyAndSellGame(io) {
   const game = createBuyAndSellGame();
@@ -64,6 +65,30 @@ export function attachBuyAndSellGame(io) {
   function clearAiInsights() {
     latestAiInsights = null;
     pendingAiInsightsKey = null;
+  }
+
+  async function moderateAndApplyMarketPulseResponse(playerId, pendingModeration = []) {
+    for (const item of pendingModeration) {
+      const result = await moderateMarketPulseText(item.rawText, {
+        field: item.field,
+        phase: item.surveyPhase
+      });
+      const applied = game.applyMarketPulseModeration(playerId, item.surveyPhase, item.field, {
+        ...result,
+        rawText: item.rawText
+      });
+      log('market_pulse_text_moderated', {
+        playerId,
+        surveyPhase: item.surveyPhase,
+        field: item.field,
+        status: result.status,
+        source: result.source,
+        model: result.model,
+        aiUnavailable: Boolean(result.aiUnavailable),
+        applied
+      });
+      emitState();
+    }
   }
 
   function roundFinishedLogKey(state, result) {
@@ -258,6 +283,70 @@ export function attachBuyAndSellGame(io) {
       emitState();
     });
 
+    socket.on('teacher_market_pulse_start', (payload = {}) => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = game.startMarketPulse(payload.surveyPhase, payload.pollStep);
+      if (result.error) socket.emit('join_error', { message: result.error });
+      log('teacher_market_pulse_started', { requestedPhase: payload.surveyPhase, requestedStep: payload.pollStep, result });
+      emitState();
+    });
+
+    socket.on('teacher_market_pulse_close', () => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = game.closeMarketPulse();
+      log('teacher_market_pulse_closed', { result });
+      emitState();
+    });
+
+    socket.on('teacher_market_pulse_settings', (payload = {}) => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = game.updateMarketPulseSettings(payload);
+      log('teacher_market_pulse_settings_updated', { settingsPatch: payload });
+      emitState();
+      return result;
+    });
+
+    socket.on('teacher_market_pulse_dashboard_focus', (payload = {}) => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = game.updateMarketPulseDashboardFocus(payload);
+      if (result.error) socket.emit('join_error', { message: result.error });
+      log('teacher_market_pulse_dashboard_focus_updated', {
+        requestedPhase: payload.surveyPhase,
+        requestedStep: payload.pollStep,
+        result
+      });
+      emitState();
+    });
+
+    socket.on('teacher_market_pulse_override', (payload = {}) => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = game.overrideMarketPulseResponse(payload);
+      if (result.error) socket.emit('join_error', { message: result.error });
+      log('teacher_market_pulse_override', {
+        surveyPhase: payload.surveyPhase,
+        playerId: payload.playerId,
+        field: payload.field,
+        requestedStatus: payload.status,
+        result
+      });
+      emitState();
+    });
+
+    socket.on('teacher_market_pulse_discussion', (payload = {}) => {
+      if (!teacherSockets.has(socket.id)) return;
+      const result = game.updateMarketPulseDiscussion(payload);
+      if (result.error) socket.emit('join_error', { message: result.error });
+      log('teacher_market_pulse_discussion_updated', {
+        surveyPhase: payload.surveyPhase,
+        playerId: payload.playerId,
+        field: payload.field,
+        selected: payload.selected,
+        discussionUsed: payload.discussionUsed,
+        result
+      });
+      emitState();
+    });
+
     socket.on('teacher_ai_insights', async () => {
       if (!teacherSockets.has(socket.id)) return;
       await generateAndEmitAiInsights({
@@ -350,6 +439,38 @@ export function attachBuyAndSellGame(io) {
       const botState = bots.setAutoAdvance(payload.enabled);
       log('teacher_bots_auto_advance_toggled', { enabled: payload.enabled, botState });
       emitState();
+    });
+
+    socket.on('market_pulse_submit', (payload = {}) => {
+      const playerId = studentSockets.get(socket.id);
+      if (!playerId) return;
+      const result = game.submitMarketPulseResponse(playerId, payload);
+      if (result.error) {
+        socket.emit('join_error', { message: result.error });
+        return;
+      }
+
+      log('market_pulse_submitted', {
+        playerId,
+        surveyPhase: result.response.surveyPhase,
+        pollStep: result.response.pollStep,
+        associationSelectedCount: result.response.associationSelectedIds.length,
+        hasAssociationCustom: Boolean(result.response.associationCustomRaw),
+        emotionSelectedId: result.response.emotionSelectedId,
+        hasEmotionCustom: Boolean(result.response.emotionCustomRaw),
+        pendingModerationCount: result.pendingModeration.length
+      });
+      emitState();
+
+      if (result.pendingModeration.length) {
+        moderateAndApplyMarketPulseResponse(playerId, result.pendingModeration).catch((error) => {
+          log('market_pulse_text_moderation_failed', {
+            playerId,
+            surveyPhase: result.response.surveyPhase,
+            errorMessage: error.message || 'Market pulse moderation failed'
+          });
+        });
+      }
     });
 
     socket.on('offer_price', (payload = {}) => {

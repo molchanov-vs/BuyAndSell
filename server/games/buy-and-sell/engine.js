@@ -18,6 +18,7 @@ const scenarioConfigs = {
   'scenario-4': require('../../../data/level-4.json'),
   'digital-market': require('../../../data/digital-market.json')
 };
+const marketPulseConfig = require('../../../data/market-association-pulse.json');
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const settingsConfigPaths = {
@@ -40,6 +41,38 @@ const DASHBOARD_VIEWS = {
   WIFI: 'wifi',
   SUMMARY: 'summary'
 };
+
+const MARKET_PULSE_PHASES = {
+  PRE_GAME: 'pre_game',
+  POST_GAME: 'post_game'
+};
+
+const MARKET_PULSE_STEPS = {
+  ASSOCIATION: 'association',
+  EMOTION: 'emotion'
+};
+
+const MARKET_PULSE_STATUSES = {
+  NOT_STARTED: 'not_started',
+  PRE_GAME_ACTIVE: 'pre_game_active',
+  POST_GAME_ACTIVE: 'post_game_active',
+  ASSOCIATION_POLL_ACTIVE: 'association_poll_active',
+  ASSOCIATION_ANALYSIS: 'association_analysis',
+  EMOTION_POLL_WAITING: 'emotion_poll_waiting',
+  EMOTION_POLL_ACTIVE: 'emotion_poll_active',
+  DISABLED: 'disabled'
+};
+
+const MARKET_PULSE_CUSTOM_STATUSES = new Set([
+  'none',
+  'free_text_pending',
+  'approved',
+  'normalized',
+  'hidden',
+  'needs_facilitator_review'
+]);
+
+const MARKET_PULSE_PUBLIC_CUSTOM_STATUSES = new Set(['approved', 'normalized']);
 
 const DEFAULT_SCENARIO_KEY = 'scenario-1';
 
@@ -277,6 +310,329 @@ function publicSettingsControls(settingsConfig) {
   };
 }
 
+function cleanSurveyText(value, maxLength = 80) {
+  return String(value || '')
+    .normalize('NFKC')
+    .replace(/\p{C}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength);
+}
+
+function normalizeMarketPulseOption(option) {
+  return {
+    id: cleanSurveyText(option?.id, 48),
+    label: cleanSurveyText(option?.label, 48)
+  };
+}
+
+function normalizeMarketPulseConfig(raw = {}) {
+  const associationOptions = (Array.isArray(raw.associationOptions) ? raw.associationOptions : [])
+    .map(normalizeMarketPulseOption)
+    .filter((option) => option.id && option.label);
+  const emotionOptions = (Array.isArray(raw.emotionOptions) ? raw.emotionOptions : [])
+    .map(normalizeMarketPulseOption)
+    .filter((option) => option.id && option.label);
+
+  return {
+    title: cleanSurveyText(raw.title || 'Market Association Pulse', 80),
+    maxAssociationSelections: clampNumber(raw.maxAssociationSelections ?? 3, 1, 5),
+    customTextMaxLength: clampNumber(raw.customTextMaxLength ?? 80, 20, 120),
+    associationOptions,
+    emotionOptions
+  };
+}
+
+const MARKET_PULSE_CONFIG = normalizeMarketPulseConfig(marketPulseConfig);
+const MARKET_PULSE_ASSOCIATION_IDS = new Set(MARKET_PULSE_CONFIG.associationOptions.map((option) => option.id));
+const MARKET_PULSE_EMOTION_IDS = new Set(MARKET_PULSE_CONFIG.emotionOptions.map((option) => option.id));
+const MARKET_PULSE_ASSOCIATION_LABELS = new Map(MARKET_PULSE_CONFIG.associationOptions.map((option) => [option.id, option.label]));
+const MARKET_PULSE_EMOTION_LABELS = new Map(MARKET_PULSE_CONFIG.emotionOptions.map((option) => [option.id, option.label]));
+
+function createInitialMarketPulseState() {
+  return {
+    enabled: true,
+    freeTextEnabled: true,
+    showCustomOnDashboard: true,
+    activePhase: null,
+    activeStep: null,
+    startedAt: null,
+    dashboardFocus: null,
+    lockedSteps: {
+      [MARKET_PULSE_PHASES.PRE_GAME]: {
+        [MARKET_PULSE_STEPS.ASSOCIATION]: false,
+        [MARKET_PULSE_STEPS.EMOTION]: false
+      },
+      [MARKET_PULSE_PHASES.POST_GAME]: {
+        [MARKET_PULSE_STEPS.ASSOCIATION]: false,
+        [MARKET_PULSE_STEPS.EMOTION]: false
+      }
+    },
+    responses: {
+      [MARKET_PULSE_PHASES.PRE_GAME]: {},
+      [MARKET_PULSE_PHASES.POST_GAME]: {}
+    }
+  };
+}
+
+function marketPulseStatus(pulse) {
+  if (!pulse?.enabled) return MARKET_PULSE_STATUSES.DISABLED;
+  if (pulse.activeStep === MARKET_PULSE_STEPS.ASSOCIATION) return MARKET_PULSE_STATUSES.ASSOCIATION_POLL_ACTIVE;
+  if (pulse.activeStep === MARKET_PULSE_STEPS.EMOTION) return MARKET_PULSE_STATUSES.EMOTION_POLL_ACTIVE;
+  if (pulse.activePhase && pulse.lockedSteps?.[pulse.activePhase]?.association && !pulse.lockedSteps?.[pulse.activePhase]?.emotion) {
+    return MARKET_PULSE_STATUSES.ASSOCIATION_ANALYSIS;
+  }
+  if (pulse.activePhase === MARKET_PULSE_PHASES.PRE_GAME) return MARKET_PULSE_STATUSES.PRE_GAME_ACTIVE;
+  if (pulse.activePhase === MARKET_PULSE_PHASES.POST_GAME) return MARKET_PULSE_STATUSES.POST_GAME_ACTIVE;
+  return MARKET_PULSE_STATUSES.NOT_STARTED;
+}
+
+function marketPulsePhaseLabel(phase) {
+  if (phase === MARKET_PULSE_PHASES.PRE_GAME) return 'до игры';
+  if (phase === MARKET_PULSE_PHASES.POST_GAME) return 'после игры';
+  return 'опрос';
+}
+
+function normalizeMarketPulseStep(step) {
+  const value = cleanSurveyText(step, 32);
+  return Object.values(MARKET_PULSE_STEPS).includes(value) ? value : MARKET_PULSE_STEPS.ASSOCIATION;
+}
+
+function marketPulseStepLabel(step) {
+  if (step === MARKET_PULSE_STEPS.EMOTION) return 'настроение';
+  return 'ассоциации';
+}
+
+function marketPulseStepCompleted(response, step) {
+  if (!response) return false;
+  return step === MARKET_PULSE_STEPS.EMOTION
+    ? Boolean(response.emotionCompleted)
+    : Boolean(response.associationCompleted);
+}
+
+function marketPulseStepSubmittedAt(response, step) {
+  if (!response) return null;
+  return step === MARKET_PULSE_STEPS.EMOTION
+    ? response.emotionSubmittedAtTimestamp || null
+    : response.associationSubmittedAtTimestamp || null;
+}
+
+function normalizeAssociationSelection(value) {
+  const ids = Array.isArray(value) ? value : [];
+  const unique = [];
+  for (const id of ids) {
+    const normalizedId = cleanSurveyText(id, 48);
+    if (!MARKET_PULSE_ASSOCIATION_IDS.has(normalizedId) || unique.includes(normalizedId)) continue;
+    unique.push(normalizedId);
+    if (unique.length >= MARKET_PULSE_CONFIG.maxAssociationSelections) break;
+  }
+  return unique;
+}
+
+function normalizeEmotionSelection(value) {
+  const id = cleanSurveyText(value, 48);
+  return MARKET_PULSE_EMOTION_IDS.has(id) ? id : null;
+}
+
+function normalizeMarketPulseCustomStatus(status) {
+  const value = cleanSurveyText(status, 40);
+  return MARKET_PULSE_CUSTOM_STATUSES.has(value) ? value : 'needs_facilitator_review';
+}
+
+function normalizeModerationStatus(status) {
+  const value = cleanSurveyText(status, 40);
+  if (value === 'approved' || value === 'free_text_approved') return 'approved';
+  if (value === 'normalized' || value === 'free_text_normalized') return 'normalized';
+  if (value === 'hidden' || value === 'free_text_hidden') return 'hidden';
+  if (value === 'free_text_pending') return 'free_text_pending';
+  if (value === 'none') return 'none';
+  return 'needs_facilitator_review';
+}
+
+function customFieldPrefix(field) {
+  return field === 'emotion' ? 'emotion' : 'association';
+}
+
+function customRawKey(field) {
+  return `${customFieldPrefix(field)}CustomRaw`;
+}
+
+function customPublicKey(field) {
+  return `${customFieldPrefix(field)}CustomPublic`;
+}
+
+function customStatusKey(field) {
+  return `${customFieldPrefix(field)}CustomStatus`;
+}
+
+function customReasonKey(field) {
+  return `${customFieldPrefix(field)}CustomModerationReason`;
+}
+
+function customAiUnavailableKey(field) {
+  return `${customFieldPrefix(field)}CustomAiUnavailable`;
+}
+
+function selectedForDiscussionKey(field) {
+  return `${customFieldPrefix(field)}SelectedForDiscussion`;
+}
+
+function discussionUsedKey(field) {
+  return `${customFieldPrefix(field)}DiscussionUsed`;
+}
+
+function shouldShowCustomResponse(response, field, pulse) {
+  if (!pulse?.showCustomOnDashboard) return false;
+  const publicText = response?.[customPublicKey(field)];
+  const status = response?.[customStatusKey(field)];
+  return Boolean(publicText && MARKET_PULSE_PUBLIC_CUSTOM_STATUSES.has(status));
+}
+
+function addDistributionCount(map, label, source = 'option') {
+  const normalizedLabel = cleanSurveyText(label, 48);
+  if (!normalizedLabel) return;
+  const item = map.get(normalizedLabel) || {
+    label: normalizedLabel,
+    count: 0,
+    optionCount: 0,
+    customCount: 0
+  };
+  item.count += 1;
+  if (source === 'custom') {
+    item.customCount += 1;
+  } else {
+    item.optionCount += 1;
+  }
+  map.set(normalizedLabel, item);
+}
+
+function distributionArray(map) {
+  return [...map.values()]
+    .map((item) => ({
+      ...item,
+      hasCustom: item.customCount > 0
+    }))
+    .sort((left, right) => right.count - left.count || left.label.localeCompare(right.label, 'ru'));
+}
+
+function distributionMapFromResponses(responses = [], field, pulse) {
+  const map = new Map();
+  for (const response of responses) {
+    if (field === 'association') {
+      if (!response.associationCompleted) continue;
+      for (const id of response.associationSelectedIds || []) {
+        addDistributionCount(map, MARKET_PULSE_ASSOCIATION_LABELS.get(id) || id, 'option');
+      }
+    } else if (response.emotionCompleted && response.emotionSelectedId) {
+      addDistributionCount(map, MARKET_PULSE_EMOTION_LABELS.get(response.emotionSelectedId) || response.emotionSelectedId, 'option');
+    } else if (field === 'emotion' && !response.emotionCompleted) {
+      continue;
+    }
+
+    if (shouldShowCustomResponse(response, field, pulse)) {
+      addDistributionCount(map, response[customPublicKey(field)], 'custom');
+    }
+  }
+  return map;
+}
+
+function distributionDelta(preMap, postMap) {
+  const labels = new Set([...preMap.keys(), ...postMap.keys()]);
+  return [...labels]
+    .map((label) => {
+      const preItem = preMap.get(label);
+      const postItem = postMap.get(label);
+      const pre = preItem?.count || 0;
+      const post = postItem?.count || 0;
+      const customCount = (preItem?.customCount || 0) + (postItem?.customCount || 0);
+      return {
+        label,
+        pre,
+        post,
+        delta: post - pre,
+        preCustomCount: preItem?.customCount || 0,
+        postCustomCount: postItem?.customCount || 0,
+        customCount,
+        hasCustom: customCount > 0
+      };
+    })
+    .sort((left, right) => Math.abs(right.delta) - Math.abs(left.delta) || right.post - left.post || left.label.localeCompare(right.label, 'ru'));
+}
+
+function marketPulseResponsesForPhase(pulse, phase) {
+  return Object.values(pulse?.responses?.[phase] || {});
+}
+
+function marketPulseAggregates(pulse, expectedCount = 0) {
+  const preResponses = marketPulseResponsesForPhase(pulse, MARKET_PULSE_PHASES.PRE_GAME);
+  const postResponses = marketPulseResponsesForPhase(pulse, MARKET_PULSE_PHASES.POST_GAME);
+  const preAssociationMap = distributionMapFromResponses(preResponses, 'association', pulse);
+  const postAssociationMap = distributionMapFromResponses(postResponses, 'association', pulse);
+  const preEmotionMap = distributionMapFromResponses(preResponses, 'emotion', pulse);
+  const postEmotionMap = distributionMapFromResponses(postResponses, 'emotion', pulse);
+  const allResponses = [...preResponses, ...postResponses];
+  const customAnswers = allResponses.flatMap((response) => [
+    response.associationCustomRaw ? response.associationCustomStatus : null,
+    response.emotionCustomRaw ? response.emotionCustomStatus : null
+  ]).filter(Boolean);
+
+  return {
+    expectedCount,
+    preGameSubmitted: preResponses.filter((response) => response.associationCompleted || response.emotionCompleted).length,
+    postGameSubmitted: postResponses.filter((response) => response.associationCompleted || response.emotionCompleted).length,
+    preAssociationSubmitted: preResponses.filter((response) => response.associationCompleted).length,
+    postAssociationSubmitted: postResponses.filter((response) => response.associationCompleted).length,
+    preEmotionSubmitted: preResponses.filter((response) => response.emotionCompleted).length,
+    postEmotionSubmitted: postResponses.filter((response) => response.emotionCompleted).length,
+    totalResponses: allResponses.length,
+    customAnswersCount: customAnswers.length,
+    hiddenCustomAnswersCount: customAnswers.filter((status) => status === 'hidden').length,
+    manualReviewCount: customAnswers.filter((status) => status === 'needs_facilitator_review').length,
+    preAssociationDistribution: distributionArray(preAssociationMap),
+    postAssociationDistribution: distributionArray(postAssociationMap),
+    associationDelta: distributionDelta(preAssociationMap, postAssociationMap),
+    preEmotionDistribution: distributionArray(preEmotionMap),
+    postEmotionDistribution: distributionArray(postEmotionMap),
+    emotionDelta: distributionDelta(preEmotionMap, postEmotionMap),
+    newTopAssociationsAfterGame: distributionDelta(preAssociationMap, postAssociationMap)
+      .filter((item) => item.delta > 0)
+      .slice(0, 5),
+    associationsThatDecreasedAfterGame: distributionDelta(preAssociationMap, postAssociationMap)
+      .filter((item) => item.delta < 0)
+      .slice(0, 5)
+  };
+}
+
+function hideActiveMarketPulseDistributionForAudience(aggregates, pulse) {
+  if (!pulse?.activePhase || !pulse?.activeStep) return aggregates;
+
+  const safeAggregates = { ...aggregates };
+  const phasePrefix = pulse.activePhase === MARKET_PULSE_PHASES.POST_GAME ? 'post' : 'pre';
+  const stepPrefix = pulse.activeStep === MARKET_PULSE_STEPS.EMOTION ? 'Emotion' : 'Association';
+  safeAggregates[`${phasePrefix}${stepPrefix}Distribution`] = [];
+
+  if (pulse.activeStep === MARKET_PULSE_STEPS.ASSOCIATION) {
+    safeAggregates.associationDelta = [];
+    safeAggregates.newTopAssociationsAfterGame = [];
+    safeAggregates.associationsThatDecreasedAfterGame = [];
+  }
+  if (pulse.activeStep === MARKET_PULSE_STEPS.EMOTION) {
+    safeAggregates.emotionDelta = [];
+  }
+
+  return safeAggregates;
+}
+
+function publicMarketPulseConfig() {
+  return {
+    title: MARKET_PULSE_CONFIG.title,
+    maxAssociationSelections: MARKET_PULSE_CONFIG.maxAssociationSelections,
+    customTextMaxLength: MARKET_PULSE_CONFIG.customTextMaxLength,
+    associationOptions: MARKET_PULSE_CONFIG.associationOptions,
+    emotionOptions: MARKET_PULSE_CONFIG.emotionOptions
+  };
+}
+
 function cleanPlayerName(name) {
   return String(name || '')
     .normalize('NFKC')
@@ -360,7 +716,8 @@ function createInitialState(
     history: [],
     isPaused: false,
     timerEndsAt: null,
-    pausedRemainingMs: null
+    pausedRemainingMs: null,
+    marketPulse: createInitialMarketPulseState()
   };
 }
 
@@ -1441,6 +1798,297 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     }
   }
 
+  function humanPlayerCount() {
+    return Object.values(state.players).filter((player) => !player.isBot).length;
+  }
+
+  function marketPulseResponseForPlayer(playerId, phase) {
+    return state.marketPulse.responses?.[phase]?.[playerId] || null;
+  }
+
+  function startMarketPulse(phase, pollStep = MARKET_PULSE_STEPS.ASSOCIATION) {
+    if (!state.marketPulse.enabled) return { error: 'Опрос отключен для занятия.' };
+    if (!Object.values(MARKET_PULSE_PHASES).includes(phase)) return { error: 'Неизвестная фаза опроса.' };
+    const step = normalizeMarketPulseStep(pollStep);
+    if (phase === MARKET_PULSE_PHASES.PRE_GAME && state.phase !== PHASES.LOBBY) {
+      return { error: 'Входной опрос можно запускать только в лобби.' };
+    }
+    if (phase === MARKET_PULSE_PHASES.POST_GAME && ![PHASES.RESULT, PHASES.GAME_OVER].includes(state.phase)) {
+      return { error: 'Финальный опрос запускается после завершенного раунда.' };
+    }
+    if (state.marketPulse.activeStep) {
+      return { error: 'Сначала закройте текущий мини-опрос.' };
+    }
+    if (state.marketPulse.lockedSteps?.[phase]?.[step]) {
+      return { error: 'Этот мини-опрос уже закрыт.' };
+    }
+    if (
+      step === MARKET_PULSE_STEPS.EMOTION
+      && !state.marketPulse.lockedSteps?.[phase]?.[MARKET_PULSE_STEPS.ASSOCIATION]
+    ) {
+      return { error: 'Сначала закройте мини-опрос про ассоциации.' };
+    }
+
+    state.marketPulse.activePhase = phase;
+    state.marketPulse.activeStep = step;
+    state.marketPulse.startedAt = now();
+    state.marketPulse.dashboardFocus = null;
+    state.dashboardView = DASHBOARD_VIEWS.SUMMARY;
+    return {
+      ok: true,
+      activePhase: phase,
+      activeStep: step,
+      status: marketPulseStatus(state.marketPulse)
+    };
+  }
+
+  function closeMarketPulse() {
+    const closedPhase = state.marketPulse.activePhase;
+    const closedStep = state.marketPulse.activeStep;
+    if (closedPhase && closedStep) {
+      state.marketPulse.lockedSteps[closedPhase][closedStep] = true;
+    }
+    state.marketPulse.activeStep = null;
+    if (closedStep === MARKET_PULSE_STEPS.EMOTION || !closedPhase) {
+      state.marketPulse.activePhase = null;
+    }
+    state.marketPulse.startedAt = null;
+    return {
+      ok: true,
+      closedPhase,
+      closedStep,
+      status: marketPulseStatus(state.marketPulse)
+    };
+  }
+
+  function updateMarketPulseSettings(patch = {}) {
+    if (typeof patch.enabled === 'boolean') {
+      state.marketPulse.enabled = patch.enabled;
+      if (!patch.enabled) {
+        state.marketPulse.activePhase = null;
+        state.marketPulse.activeStep = null;
+        state.marketPulse.startedAt = null;
+        state.marketPulse.dashboardFocus = null;
+      }
+    }
+    if (typeof patch.freeTextEnabled === 'boolean') {
+      state.marketPulse.freeTextEnabled = patch.freeTextEnabled;
+    }
+    if (typeof patch.showCustomOnDashboard === 'boolean') {
+      state.marketPulse.showCustomOnDashboard = patch.showCustomOnDashboard;
+    }
+    return publicMarketPulseForTeacher();
+  }
+
+  function updateMarketPulseDashboardFocus(payload = {}) {
+    const surveyPhase = payload.surveyPhase;
+    const pollStep = normalizeMarketPulseStep(payload.pollStep);
+    if (!Object.values(MARKET_PULSE_PHASES).includes(surveyPhase)) return { error: 'Неизвестная фаза опроса.' };
+    const isActiveStep = state.marketPulse.activePhase === surveyPhase && state.marketPulse.activeStep === pollStep;
+    const isLocked = Boolean(state.marketPulse.lockedSteps?.[surveyPhase]?.[pollStep]);
+    if (isActiveStep || !isLocked) {
+      return { error: 'Этот блок можно показать после закрытия мини-опроса.' };
+    }
+
+    state.marketPulse.dashboardFocus = {
+      surveyPhase,
+      pollStep,
+      updatedAt: now()
+    };
+    state.dashboardView = DASHBOARD_VIEWS.SUMMARY;
+    return { ok: true, dashboardFocus: state.marketPulse.dashboardFocus };
+  }
+
+  function createMarketPulseResponse(playerId, payload = {}) {
+    const phase = state.marketPulse.activePhase;
+    const step = state.marketPulse.activeStep;
+    const player = state.players[playerId];
+    if (!player) return { error: 'Игрок не найден.' };
+    if (!state.marketPulse.enabled || !phase || !step) return { error: 'Опрос сейчас закрыт.' };
+    if (payload.surveyPhase && payload.surveyPhase !== phase) return { error: 'Эта фаза опроса уже закрыта.' };
+    if (payload.pollStep && normalizeMarketPulseStep(payload.pollStep) !== step) {
+      return { error: 'Этот мини-опрос уже закрыт.' };
+    }
+
+    const previous = marketPulseResponseForPlayer(playerId, phase);
+    if (marketPulseStepCompleted(previous, step)) {
+      return { error: 'Ответ уже сохранен.' };
+    }
+
+    const associationSelectedIds = step === MARKET_PULSE_STEPS.ASSOCIATION
+      ? normalizeAssociationSelection(payload.associationSelectedIds)
+      : (previous?.associationSelectedIds || []);
+    const emotionSelectedId = step === MARKET_PULSE_STEPS.EMOTION
+      ? normalizeEmotionSelection(payload.emotionSelectedId)
+      : (previous?.emotionSelectedId || null);
+    const customLimit = MARKET_PULSE_CONFIG.customTextMaxLength;
+    const associationCustomRaw = step === MARKET_PULSE_STEPS.ASSOCIATION && state.marketPulse.freeTextEnabled
+      ? cleanSurveyText(payload.associationCustomText, customLimit)
+      : (previous?.associationCustomRaw || '');
+    const emotionCustomRaw = step === MARKET_PULSE_STEPS.EMOTION && state.marketPulse.freeTextEnabled
+      ? cleanSurveyText(payload.emotionCustomText, customLimit)
+      : (previous?.emotionCustomRaw || '');
+
+    if (step === MARKET_PULSE_STEPS.ASSOCIATION && associationSelectedIds.length === 0 && !associationCustomRaw) {
+      return { error: 'Выбери хотя бы одну ассоциацию или напиши свое слово.' };
+    }
+    if (step === MARKET_PULSE_STEPS.EMOTION && !emotionSelectedId && !emotionCustomRaw) {
+      return { error: 'Выбери чувство или напиши свое.' };
+    }
+
+    const submittedAt = now();
+    const response = {
+      surveyId: previous?.surveyId || `${state.sessionId}:${phase}:${playerId}`,
+      surveyPhase: phase,
+      sessionId: state.sessionId,
+      playerId,
+      playerName: player.name,
+      ageGroup: previous?.ageGroup || 'unknown',
+      startedAtTimestamp: previous?.startedAtTimestamp || state.marketPulse.startedAt || submittedAt,
+      submittedAtTimestamp: submittedAt,
+      pollStep: step,
+      pollSequenceIndex: step === MARKET_PULSE_STEPS.EMOTION ? 2 : 1,
+      completed: step === MARKET_PULSE_STEPS.EMOTION ? Boolean(previous?.associationCompleted) : Boolean(previous?.emotionCompleted),
+      associationCompleted: step === MARKET_PULSE_STEPS.ASSOCIATION ? true : Boolean(previous?.associationCompleted),
+      associationStartedAtTimestamp: previous?.associationStartedAtTimestamp || (step === MARKET_PULSE_STEPS.ASSOCIATION ? state.marketPulse.startedAt || submittedAt : null),
+      associationSubmittedAtTimestamp: step === MARKET_PULSE_STEPS.ASSOCIATION ? submittedAt : previous?.associationSubmittedAtTimestamp || null,
+      associationSelectedIds,
+      associationCustomRaw,
+      associationCustomPublic: step === MARKET_PULSE_STEPS.ASSOCIATION
+        ? (associationCustomRaw ? '' : '')
+        : previous?.associationCustomPublic || '',
+      associationCustomStatus: step === MARKET_PULSE_STEPS.ASSOCIATION
+        ? (associationCustomRaw ? 'free_text_pending' : 'none')
+        : previous?.associationCustomStatus || 'none',
+      associationCustomModerationReason: step === MARKET_PULSE_STEPS.ASSOCIATION
+        ? (associationCustomRaw ? 'Ответ отправлен на проверку.' : '')
+        : previous?.associationCustomModerationReason || '',
+      associationCustomAiUnavailable: step === MARKET_PULSE_STEPS.ASSOCIATION
+        ? false
+        : Boolean(previous?.associationCustomAiUnavailable),
+      emotionCompleted: step === MARKET_PULSE_STEPS.EMOTION ? true : Boolean(previous?.emotionCompleted),
+      emotionStartedAtTimestamp: previous?.emotionStartedAtTimestamp || (step === MARKET_PULSE_STEPS.EMOTION ? state.marketPulse.startedAt || submittedAt : null),
+      emotionSubmittedAtTimestamp: step === MARKET_PULSE_STEPS.EMOTION ? submittedAt : previous?.emotionSubmittedAtTimestamp || null,
+      emotionSelectedId,
+      emotionCustomRaw,
+      emotionCustomPublic: step === MARKET_PULSE_STEPS.EMOTION
+        ? (emotionCustomRaw ? '' : '')
+        : previous?.emotionCustomPublic || '',
+      emotionCustomStatus: step === MARKET_PULSE_STEPS.EMOTION
+        ? (emotionCustomRaw ? 'free_text_pending' : 'none')
+        : previous?.emotionCustomStatus || 'none',
+      emotionCustomModerationReason: step === MARKET_PULSE_STEPS.EMOTION
+        ? (emotionCustomRaw ? 'Ответ отправлен на проверку.' : '')
+        : previous?.emotionCustomModerationReason || '',
+      emotionCustomAiUnavailable: step === MARKET_PULSE_STEPS.EMOTION
+        ? false
+        : Boolean(previous?.emotionCustomAiUnavailable),
+      aiModelVersion: previous?.aiModelVersion || null,
+      aiModerationLatencyMs: previous?.aiModerationLatencyMs || 0,
+      facilitatorOverrides: previous?.facilitatorOverrides || {
+        association: null,
+        emotion: null
+      },
+      associationSelectedForDiscussion: previous?.associationSelectedForDiscussion || false,
+      emotionSelectedForDiscussion: previous?.emotionSelectedForDiscussion || false,
+      associationDiscussionUsed: previous?.associationDiscussionUsed || false,
+      emotionDiscussionUsed: previous?.emotionDiscussionUsed || false,
+      shownOnPublicScreen: false
+    };
+
+    state.marketPulse.responses[phase][playerId] = response;
+
+    const pendingModeration = [];
+    if (step === MARKET_PULSE_STEPS.ASSOCIATION && associationCustomRaw) {
+      pendingModeration.push({ surveyPhase: phase, field: 'association', rawText: associationCustomRaw });
+    }
+    if (step === MARKET_PULSE_STEPS.EMOTION && emotionCustomRaw) {
+      pendingModeration.push({ surveyPhase: phase, field: 'emotion', rawText: emotionCustomRaw });
+    }
+
+    return {
+      ok: true,
+      response,
+      pendingModeration
+    };
+  }
+
+  function submitMarketPulseResponse(playerId, payload = {}) {
+    return createMarketPulseResponse(playerId, payload);
+  }
+
+  function applyMarketPulseModeration(playerId, surveyPhase, field, moderation = {}) {
+    if (!Object.values(MARKET_PULSE_PHASES).includes(surveyPhase)) return { error: 'Неизвестная фаза опроса.' };
+    const response = marketPulseResponseForPlayer(playerId, surveyPhase);
+    if (!response) return { error: 'Ответ не найден.' };
+    const normalizedField = customFieldPrefix(field);
+    const rawKey = customRawKey(normalizedField);
+    const rawText = response[rawKey];
+    if (!rawText) return { ok: true, skipped: true };
+    if (moderation.rawText && moderation.rawText !== rawText) return { ok: true, skipped: true, stale: true };
+
+    const status = normalizeModerationStatus(moderation.status);
+    const publicText = MARKET_PULSE_PUBLIC_CUSTOM_STATUSES.has(status)
+      ? cleanSurveyText(moderation.publicText || rawText, 40)
+      : '';
+    response[customStatusKey(normalizedField)] = normalizeMarketPulseCustomStatus(status);
+    response[customPublicKey(normalizedField)] = publicText;
+    response[customReasonKey(normalizedField)] = cleanSurveyText(
+      moderation.reason || (status === 'hidden' ? 'Ответ скрыт для общего экрана.' : 'Проверено.'),
+      140
+    );
+    response[customAiUnavailableKey(normalizedField)] = Boolean(moderation.aiUnavailable);
+    response.aiModelVersion = moderation.model || response.aiModelVersion;
+    response.aiModerationLatencyMs = Number(response.aiModerationLatencyMs || 0) + Math.max(0, Number(moderation.latencyMs || 0));
+
+    return { ok: true, response };
+  }
+
+  function overrideMarketPulseResponse(payload = {}) {
+    const surveyPhase = payload.surveyPhase;
+    const field = customFieldPrefix(payload.field);
+    const playerId = payload.playerId;
+    if (!Object.values(MARKET_PULSE_PHASES).includes(surveyPhase)) return { error: 'Неизвестная фаза опроса.' };
+    const response = marketPulseResponseForPlayer(playerId, surveyPhase);
+    if (!response) return { error: 'Ответ не найден.' };
+
+    const requestedStatus = normalizeModerationStatus(payload.status);
+    const nextStatus = requestedStatus === 'free_text_pending' || requestedStatus === 'none'
+      ? 'needs_facilitator_review'
+      : requestedStatus;
+    const rawText = response[customRawKey(field)] || '';
+    const publicText = MARKET_PULSE_PUBLIC_CUSTOM_STATUSES.has(nextStatus)
+      ? cleanSurveyText(payload.publicText || response[customPublicKey(field)] || rawText, 40)
+      : '';
+
+    response[customStatusKey(field)] = nextStatus;
+    response[customPublicKey(field)] = publicText;
+    response[customReasonKey(field)] = cleanSurveyText(payload.reason || 'Решение ведущего.', 140);
+    response[customAiUnavailableKey(field)] = false;
+    response.facilitatorOverrides[field] = {
+      status: nextStatus,
+      publicText,
+      updatedAt: now()
+    };
+
+    return { ok: true, response };
+  }
+
+  function updateMarketPulseDiscussion(payload = {}) {
+    const surveyPhase = payload.surveyPhase;
+    const field = customFieldPrefix(payload.field);
+    const playerId = payload.playerId;
+    if (!Object.values(MARKET_PULSE_PHASES).includes(surveyPhase)) return { error: 'Неизвестная фаза опроса.' };
+    const response = marketPulseResponseForPlayer(playerId, surveyPhase);
+    if (!response) return { error: 'Ответ не найден.' };
+
+    response[selectedForDiscussionKey(field)] = Boolean(payload.selected);
+    if (typeof payload.discussionUsed === 'boolean') {
+      response[discussionUsedKey(field)] = payload.discussionUsed;
+    }
+    return { ok: true, response };
+  }
+
   function recordPlayerRoundResult(result) {
     const player = state.players[result.playerId];
     if (!player) return;
@@ -1615,6 +2263,11 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
           random
         );
     state.phase = PHASES.DECISION;
+    if (state.marketPulse.activePhase === MARKET_PULSE_PHASES.PRE_GAME) {
+      state.marketPulse.activePhase = null;
+      state.marketPulse.activeStep = null;
+      state.marketPulse.startedAt = null;
+    }
     state.dashboardView = DASHBOARD_VIEWS.SUMMARY;
     state.timerEndsAt = now() + state.settings.dealSeconds * 1000;
     state.isPaused = false;
@@ -2108,6 +2761,140 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       });
   }
 
+  function selectedAssociationLabels(ids = []) {
+    return ids.map((id) => MARKET_PULSE_ASSOCIATION_LABELS.get(id) || id).filter(Boolean);
+  }
+
+  function selectedEmotionLabel(id) {
+    return id ? MARKET_PULSE_EMOTION_LABELS.get(id) || id : null;
+  }
+
+  function publicCustomField(response, field) {
+    const prefix = customFieldPrefix(field);
+    return {
+      raw: response[customRawKey(prefix)] || '',
+      publicText: response[customPublicKey(prefix)] || '',
+      status: response[customStatusKey(prefix)] || 'none',
+      reason: response[customReasonKey(prefix)] || '',
+      aiUnavailable: Boolean(response[customAiUnavailableKey(prefix)]),
+      selectedForDiscussion: Boolean(response[selectedForDiscussionKey(prefix)]),
+      discussionUsed: Boolean(response[discussionUsedKey(prefix)]),
+      facilitatorOverride: response.facilitatorOverrides?.[prefix] || null
+    };
+  }
+
+  function publicMarketPulseResponseForTeacher(response, index) {
+    return {
+      surveyId: response.surveyId,
+      surveyPhase: response.surveyPhase,
+      surveyPhaseLabel: marketPulsePhaseLabel(response.surveyPhase),
+      sessionId: response.sessionId,
+      playerId: response.playerId,
+      playerLabel: `Игрок ${index + 1}`,
+      playerName: response.playerName,
+      ageGroup: response.ageGroup,
+      startedAtTimestamp: response.startedAtTimestamp,
+      submittedAtTimestamp: response.submittedAtTimestamp,
+      completed: response.completed,
+      pollStep: response.pollStep,
+      pollSequenceIndex: response.pollSequenceIndex,
+      associationCompleted: Boolean(response.associationCompleted),
+      associationSubmittedAtTimestamp: response.associationSubmittedAtTimestamp || null,
+      associationSelectedIds: response.associationSelectedIds,
+      associationSelectedLabels: selectedAssociationLabels(response.associationSelectedIds),
+      associationCustom: publicCustomField(response, 'association'),
+      emotionCompleted: Boolean(response.emotionCompleted),
+      emotionSubmittedAtTimestamp: response.emotionSubmittedAtTimestamp || null,
+      emotionSelectedId: response.emotionSelectedId,
+      emotionSelectedLabel: selectedEmotionLabel(response.emotionSelectedId),
+      emotionCustom: publicCustomField(response, 'emotion'),
+      aiModelVersion: response.aiModelVersion,
+      aiModerationLatencyMs: response.aiModerationLatencyMs,
+      shownOnPublicScreen: Boolean(
+        shouldShowCustomResponse(response, 'association', state.marketPulse)
+        || shouldShowCustomResponse(response, 'emotion', state.marketPulse)
+      )
+    };
+  }
+
+  function publicMarketPulseResponseForPlayer(response) {
+    if (!response) return null;
+    return {
+      surveyPhase: response.surveyPhase,
+      completed: response.completed,
+      pollStep: response.pollStep,
+      submittedAtTimestamp: response.submittedAtTimestamp,
+      associationCompleted: Boolean(response.associationCompleted),
+      associationSubmittedAtTimestamp: response.associationSubmittedAtTimestamp || null,
+      associationSelectedIds: response.associationSelectedIds,
+      associationCustomStatus: response.associationCustomStatus,
+      emotionCompleted: Boolean(response.emotionCompleted),
+      emotionSubmittedAtTimestamp: response.emotionSubmittedAtTimestamp || null,
+      emotionSelectedId: response.emotionSelectedId,
+      emotionCustomStatus: response.emotionCustomStatus
+    };
+  }
+
+  function publicMarketPulseBase() {
+    const aggregates = marketPulseAggregates(state.marketPulse, humanPlayerCount());
+    return {
+      enabled: state.marketPulse.enabled,
+      freeTextEnabled: state.marketPulse.freeTextEnabled,
+      showCustomOnDashboard: state.marketPulse.showCustomOnDashboard,
+      activePhase: state.marketPulse.activePhase,
+      activeStep: state.marketPulse.activeStep,
+      dashboardFocus: state.marketPulse.dashboardFocus,
+      activeStatus: marketPulseStatus(state.marketPulse),
+      startedAt: state.marketPulse.startedAt,
+      lockedSteps: state.marketPulse.lockedSteps,
+      config: publicMarketPulseConfig(),
+      aggregates,
+      hasAnyResponses: aggregates.totalResponses > 0,
+      phases: MARKET_PULSE_PHASES,
+      steps: MARKET_PULSE_STEPS,
+      statuses: MARKET_PULSE_STATUSES
+    };
+  }
+
+  function publicMarketPulseForTeacher() {
+    const responses = [
+      ...marketPulseResponsesForPhase(state.marketPulse, MARKET_PULSE_PHASES.PRE_GAME),
+      ...marketPulseResponsesForPhase(state.marketPulse, MARKET_PULSE_PHASES.POST_GAME)
+    ].sort((left, right) => left.submittedAtTimestamp - right.submittedAtTimestamp);
+    return {
+      ...publicMarketPulseBase(),
+      responses: responses.map(publicMarketPulseResponseForTeacher)
+    };
+  }
+
+  function publicMarketPulseForDashboard() {
+    const pulse = publicMarketPulseBase();
+    return {
+      ...pulse,
+      aggregates: hideActiveMarketPulseDistributionForAudience(pulse.aggregates, state.marketPulse)
+    };
+  }
+
+  function publicMarketPulseForPlayer(playerId) {
+    const preResponse = marketPulseResponseForPlayer(playerId, MARKET_PULSE_PHASES.PRE_GAME);
+    const postResponse = marketPulseResponseForPlayer(playerId, MARKET_PULSE_PHASES.POST_GAME);
+    const currentResponse = state.marketPulse.activePhase
+      ? marketPulseResponseForPlayer(playerId, state.marketPulse.activePhase)
+      : null;
+    const activeStep = state.marketPulse.activeStep;
+    const pulse = publicMarketPulseBase();
+    return {
+      ...pulse,
+      aggregates: hideActiveMarketPulseDistributionForAudience(pulse.aggregates, state.marketPulse),
+      currentResponse: publicMarketPulseResponseForPlayer(currentResponse),
+      submissions: {
+        [MARKET_PULSE_PHASES.PRE_GAME]: publicMarketPulseResponseForPlayer(preResponse),
+        [MARKET_PULSE_PHASES.POST_GAME]: publicMarketPulseResponseForPlayer(postResponse)
+      },
+      submitted: Boolean(activeStep && marketPulseStepCompleted(currentResponse, activeStep))
+    };
+  }
+
   function basePublicState() {
     const scenario = activeScenario();
     return {
@@ -2132,7 +2919,8 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       pausedRemainingMs: state.pausedRemainingMs,
       progress: getRoundProgress(),
       badgeSummary: getBadgeSummary(),
-      history: state.history
+      history: state.history,
+      marketPulse: publicMarketPulseBase()
     };
   }
 
@@ -2141,6 +2929,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     const market = summarizeMarket(state.round, state.players);
     return {
       ...basePublicState(),
+      marketPulse: publicMarketPulseForTeacher(),
       players: publicPlayers(),
       pairs: state.round?.market
         ? (state.round.deals || []).map((deal) => marketDealAsPair(deal, state.players))
@@ -2163,6 +2952,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     const market = summarizeMarket(state.round, state.players);
     return {
       ...basePublicState(),
+      marketPulse: publicMarketPulseForDashboard(),
       pairs: state.round?.market
         ? (state.round.deals || []).map((deal) => marketDealAsPair(deal, state.players))
         : state.round?.pairs.map((pair) => summarizePair(pair, state.players, state.settings)) || [],
@@ -2225,6 +3015,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
 
     return {
       ...basePublicState(),
+      marketPulse: publicMarketPulseForPlayer(playerId),
       me: player
         ? {
             playerId: player.id,
@@ -2263,11 +3054,14 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     acceptOffer,
     acceptMarketOffer,
     addOrReconnectPlayer,
+    applyMarketPulseModeration,
+    closeMarketPulse,
     finishRound,
     logContext,
     markDisconnected,
     maybeExpireRound,
     nextRound,
+    overrideMarketPulseResponse,
     publicStateForDashboard,
     publicStateForPlayer,
     publicStateForTeacher,
@@ -2278,11 +3072,16 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     reset,
     selectScenario,
     setPause,
+    startMarketPulse,
+    submitMarketPulseResponse,
     start,
     submitOffer,
     togglePause,
     updateDashboardAnalyticsView,
     updateDashboardView,
+    updateMarketPulseDashboardFocus,
+    updateMarketPulseDiscussion,
+    updateMarketPulseSettings,
     updateSettings
   };
 }
@@ -2290,6 +3089,8 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
 export {
   DASHBOARD_VIEWS,
   DEFAULT_SCENARIO,
+  MARKET_PULSE_PHASES,
+  MARKET_PULSE_STEPS,
   PHASES,
   SCENARIOS,
   normalizeSettings,

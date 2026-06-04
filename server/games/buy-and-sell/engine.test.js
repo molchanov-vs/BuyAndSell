@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createBuyAndSellBotController } from './bots.js';
-import { createBuyAndSellGame, normalizeSettings, normalizeSettingsConfig } from './engine.js';
+import {
+  createBuyAndSellGame,
+  MARKET_PULSE_PHASES,
+  MARKET_PULSE_STEPS,
+  normalizeSettings,
+  normalizeSettingsConfig
+} from './engine.js';
 
 function createQueuedTimers() {
   const queue = [];
@@ -67,6 +73,134 @@ test('normalizes editable scenario settings config', () => {
   });
   assert.deepEqual(config.options.roundsTotal, [1, 3]);
   assert.deepEqual(config.options.dealSeconds, [45, 60]);
+});
+
+test('market pulse stores selected answers and keeps pending custom text off dashboard', () => {
+  const game = createBuyAndSellGame({ now: () => 1_000 });
+  const player = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+
+  assert.equal(game.startMarketPulse(MARKET_PULSE_PHASES.PRE_GAME).ok, true);
+  const submitted = game.submitMarketPulseResponse(player.id, {
+    surveyPhase: MARKET_PULSE_PHASES.PRE_GAME,
+    pollStep: MARKET_PULSE_STEPS.ASSOCIATION,
+    associationSelectedIds: ['prices', 'money', 'trust', 'risk'],
+    associationCustomText: 'договариватся'
+  });
+
+  assert.equal(submitted.ok, true);
+  assert.equal(submitted.response.pollStep, MARKET_PULSE_STEPS.ASSOCIATION);
+  assert.equal(submitted.response.associationCompleted, true);
+  assert.equal(submitted.response.emotionCompleted, false);
+  assert.equal(submitted.response.associationSelectedIds.length, 3);
+  assert.deepEqual(submitted.pendingModeration.map((item) => item.field), ['association']);
+
+  const teacherPulseDuringVoting = game.publicStateForTeacher().marketPulse;
+  assert.deepEqual(
+    teacherPulseDuringVoting.aggregates.preAssociationDistribution.map((item) => item.label),
+    ['деньги', 'доверие', 'цены']
+  );
+
+  const dashboardPulseDuringVoting = game.publicStateForDashboard().marketPulse;
+  assert.deepEqual(dashboardPulseDuringVoting.aggregates.preAssociationDistribution, []);
+  assert.equal(dashboardPulseDuringVoting.dashboardFocus, null);
+  assert.match(
+    game.updateMarketPulseDashboardFocus({
+      surveyPhase: MARKET_PULSE_PHASES.PRE_GAME,
+      pollStep: MARKET_PULSE_STEPS.ASSOCIATION
+    }).error,
+    /после закрытия/
+  );
+
+  assert.equal(game.closeMarketPulse().closedStep, MARKET_PULSE_STEPS.ASSOCIATION);
+  assert.equal(game.updateMarketPulseDashboardFocus({
+    surveyPhase: MARKET_PULSE_PHASES.PRE_GAME,
+    pollStep: MARKET_PULSE_STEPS.ASSOCIATION
+  }).ok, true);
+
+  const dashboardPulse = game.publicStateForDashboard().marketPulse;
+  assert.deepEqual(dashboardPulse.dashboardFocus, {
+    surveyPhase: MARKET_PULSE_PHASES.PRE_GAME,
+    pollStep: MARKET_PULSE_STEPS.ASSOCIATION,
+    updatedAt: 1_000
+  });
+  assert.deepEqual(
+    dashboardPulse.aggregates.preAssociationDistribution.map((item) => item.label),
+    ['деньги', 'доверие', 'цены']
+  );
+  assert.equal(dashboardPulse.aggregates.preAssociationDistribution.every((item) => item.customCount === 0), true);
+  assert.equal(
+    dashboardPulse.aggregates.preAssociationDistribution.some((item) => item.label === 'договариватся'),
+    false
+  );
+
+  assert.equal(game.startMarketPulse(MARKET_PULSE_PHASES.PRE_GAME, MARKET_PULSE_STEPS.EMOTION).ok, true);
+  const dashboardPulseNextStep = game.publicStateForDashboard().marketPulse;
+  assert.equal(dashboardPulseNextStep.dashboardFocus, null);
+  assert.deepEqual(dashboardPulseNextStep.aggregates.preEmotionDistribution, []);
+
+  const teacherResponse = game.publicStateForTeacher().marketPulse.responses[0];
+  assert.equal(teacherResponse.associationCustom.raw, 'договариватся');
+  assert.equal(teacherResponse.associationCustom.status, 'free_text_pending');
+});
+
+test('market pulse publishes moderated and facilitator approved custom text without player names', () => {
+  const game = createBuyAndSellGame({ now: () => 2_000 });
+  const player = game.addOrReconnectPlayer({ name: 'Борис' }).player;
+  assert.equal(game.startMarketPulse(MARKET_PULSE_PHASES.PRE_GAME, MARKET_PULSE_STEPS.ASSOCIATION).ok, true);
+  assert.equal(game.submitMarketPulseResponse(player.id, {
+    surveyPhase: MARKET_PULSE_PHASES.PRE_GAME,
+    pollStep: MARKET_PULSE_STEPS.ASSOCIATION,
+    associationSelectedIds: ['noise']
+  }).ok, true);
+  assert.match(
+    game.startMarketPulse(MARKET_PULSE_PHASES.PRE_GAME, MARKET_PULSE_STEPS.EMOTION).error,
+    /Сначала закройте/
+  );
+  assert.equal(game.closeMarketPulse().closedStep, MARKET_PULSE_STEPS.ASSOCIATION);
+  assert.equal(game.startMarketPulse(MARKET_PULSE_PHASES.PRE_GAME, MARKET_PULSE_STEPS.EMOTION).ok, true);
+  assert.equal(game.submitMarketPulseResponse(player.id, {
+    surveyPhase: MARKET_PULSE_PHASES.PRE_GAME,
+    pollStep: MARKET_PULSE_STEPS.EMOTION,
+    emotionSelectedId: 'unclear',
+    emotionCustomText: 'чуть странно'
+  }).ok, true);
+
+  assert.equal(game.applyMarketPulseModeration(player.id, MARKET_PULSE_PHASES.PRE_GAME, 'emotion', {
+    rawText: 'чуть странно',
+    status: 'needs_facilitator_review',
+    publicText: '',
+    reason: 'AI недоступен.',
+    aiUnavailable: true
+  }).ok, true);
+  assert.equal(
+    game.publicStateForDashboard().marketPulse.aggregates.preEmotionDistribution.some((item) => item.label === 'чуть странно'),
+    false
+  );
+
+  assert.equal(game.overrideMarketPulseResponse({
+    surveyPhase: MARKET_PULSE_PHASES.PRE_GAME,
+    playerId: player.id,
+    field: 'emotion',
+    status: 'normalized',
+    publicText: 'удивление'
+  }).ok, true);
+
+  assert.deepEqual(game.publicStateForDashboard().marketPulse.aggregates.preEmotionDistribution, []);
+  assert.equal(game.closeMarketPulse().closedStep, MARKET_PULSE_STEPS.EMOTION);
+  assert.equal(game.updateMarketPulseDashboardFocus({
+    surveyPhase: MARKET_PULSE_PHASES.PRE_GAME,
+    pollStep: MARKET_PULSE_STEPS.EMOTION
+  }).ok, true);
+
+  const dashboardPulse = game.publicStateForDashboard().marketPulse;
+  const customEmotion = dashboardPulse.aggregates.preEmotionDistribution.find((item) => item.label === 'удивление');
+  assert.equal(customEmotion.customCount, 1);
+  assert.equal(customEmotion.hasCustom, true);
+  assert.equal(
+    dashboardPulse.aggregates.preEmotionDistribution.some((item) => item.label === 'удивление'),
+    true
+  );
+  assert.equal(JSON.stringify(dashboardPulse).includes('Борис'), false);
 });
 
 test('starts scenario 1 by assigning buyer seller pairs with open data', () => {

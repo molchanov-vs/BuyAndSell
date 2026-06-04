@@ -10,6 +10,10 @@ const isDashboard = currentPath === '/dashboard';
 const PLAYER_STORAGE_KEY = 'buyAndSellPlayerId';
 const TEACHER_STORAGE_KEY = 'buyAndSellTeacher';
 const TEACHER_PASSWORD_KEY = 'buyAndSellTeacherPassword';
+const MARKET_PULSE_PRE = 'pre_game';
+const MARKET_PULSE_POST = 'post_game';
+const MARKET_PULSE_ASSOCIATION = 'association';
+const MARKET_PULSE_EMOTION = 'emotion';
 
 function pickRandomItems(items, count) {
   return [...items].sort(() => Math.random() - 0.5).slice(0, count);
@@ -208,6 +212,81 @@ function phaseLabel(phase) {
   if (phase === 'result') return 'Итоги раунда';
   if (phase === 'game_over') return 'Финал';
   return phase || 'Загрузка';
+}
+
+function marketPulsePhaseTitle(phase) {
+  return phase === MARKET_PULSE_POST ? 'После игры' : 'Перед игрой';
+}
+
+function marketPulsePhaseName(phase) {
+  return phase === MARKET_PULSE_POST ? 'после игры' : 'до игры';
+}
+
+function marketPulseAssociationQuestion(phase) {
+  return phase === MARKET_PULSE_POST
+    ? 'Какие слова теперь связаны у тебя с рынком?'
+    : 'Когда ты слышишь слово "рынок", что первым приходит в голову?';
+}
+
+function marketPulseEmotionQuestion(phase) {
+  return phase === MARKET_PULSE_POST
+    ? 'Какое чувство теперь связано у тебя с рынком?'
+    : 'Какое чувство связано у тебя со словом "рынок"?';
+}
+
+function marketPulseSavedText(phase) {
+  return phase === MARKET_PULSE_POST
+    ? 'Сейчас посмотрим, что изменилось у класса.'
+    : 'Скоро начнем игру.';
+}
+
+function marketPulseStepName(step) {
+  return step === MARKET_PULSE_EMOTION ? 'чувства' : 'ассоциации';
+}
+
+function marketPulseDisplayTitle(surveyPhase, pollStep) {
+  const phase = surveyPhase === MARKET_PULSE_POST ? 'После игры' : 'До игры';
+  return `${phase}: ${pollStep === MARKET_PULSE_EMOTION ? 'чувства' : 'ассоциации'}`;
+}
+
+function marketPulseDistributionFor(aggregates = {}, surveyPhase, pollStep) {
+  if (surveyPhase === MARKET_PULSE_POST) {
+    return pollStep === MARKET_PULSE_EMOTION
+      ? aggregates.postEmotionDistribution || []
+      : aggregates.postAssociationDistribution || [];
+  }
+  return pollStep === MARKET_PULSE_EMOTION
+    ? aggregates.preEmotionDistribution || []
+    : aggregates.preAssociationDistribution || [];
+}
+
+function marketPulseSubmittedFor(aggregates = {}, surveyPhase, pollStep) {
+  if (surveyPhase === MARKET_PULSE_POST) {
+    return pollStep === MARKET_PULSE_EMOTION
+      ? aggregates.postEmotionSubmitted || 0
+      : aggregates.postAssociationSubmitted || 0;
+  }
+  return pollStep === MARKET_PULSE_EMOTION
+    ? aggregates.preEmotionSubmitted || 0
+    : aggregates.preAssociationSubmitted || 0;
+}
+
+function customStatusLabel(status, aiUnavailable = false) {
+  if (aiUnavailable) return 'AI недоступен';
+  if (status === 'free_text_pending') return 'проверяется';
+  if (status === 'approved') return 'показать';
+  if (status === 'normalized') return 'исправлено';
+  if (status === 'hidden') return 'скрыто';
+  if (status === 'needs_facilitator_review') return 'ручная проверка';
+  return 'нет';
+}
+
+function customStatusClass(status, aiUnavailable = false) {
+  if (aiUnavailable) return 'review';
+  if (status === 'approved' || status === 'normalized') return 'safe';
+  if (status === 'hidden') return 'hidden';
+  if (status === 'free_text_pending' || status === 'needs_facilitator_review') return 'review';
+  return 'empty';
 }
 
 function formatSecondsOption(seconds) {
@@ -617,6 +696,13 @@ function PlayerApp({ state, error, setError }) {
     );
   }
 
+  if (state.marketPulse?.activePhase || state.marketPulse?.activeStep) {
+    if (!state.marketPulse.activeStep) return <MarketPulseStepWaiting pulse={state.marketPulse} />;
+    return state.marketPulse.submitted
+      ? <MarketPulseSubmitted pulse={state.marketPulse} />
+      : <MarketPulsePlayerSurvey pulse={state.marketPulse} error={error} />;
+  }
+
   if (state.phase === 'lobby') return <WaitingRoom state={state} />;
   if (state.phase === 'decision') {
     return state.scenario?.market
@@ -628,6 +714,168 @@ function PlayerApp({ state, error, setError }) {
   }
 
   return <LoadingScreen />;
+}
+
+function MarketPulsePlayerSurvey({ pulse, error }) {
+  const phase = pulse.activePhase || MARKET_PULSE_PRE;
+  const step = pulse.activeStep || MARKET_PULSE_ASSOCIATION;
+  const config = pulse.config || {};
+  const maxAssociationSelections = config.maxAssociationSelections || 3;
+  const customTextMaxLength = config.customTextMaxLength || 80;
+  const [associationIds, setAssociationIds] = useState([]);
+  const [associationCustomText, setAssociationCustomText] = useState('');
+  const [emotionId, setEmotionId] = useState('');
+  const [emotionCustomText, setEmotionCustomText] = useState('');
+
+  const hasAssociation = associationIds.length > 0 || associationCustomText.trim();
+  const hasEmotion = Boolean(emotionId || emotionCustomText.trim());
+  const canSubmit = step === MARKET_PULSE_EMOTION ? hasEmotion : hasAssociation;
+
+  function toggleAssociation(id) {
+    setAssociationIds((current) => {
+      if (current.includes(id)) return current.filter((item) => item !== id);
+      if (current.length >= maxAssociationSelections) return current;
+      return [...current, id];
+    });
+  }
+
+  function submitSurvey() {
+    if (!canSubmit) return;
+    socket.emit('market_pulse_submit', {
+      surveyPhase: phase,
+      pollStep: step,
+      associationSelectedIds: associationIds,
+      associationCustomText,
+      emotionSelectedId: emotionId,
+      emotionCustomText
+    });
+  }
+
+  return (
+    <Shell className="playerShell pulsePlayerShell">
+      <section className="panel pulsePlayerPanel">
+        <header className="pulsePlayerHeader">
+          <div>
+            <p className="eyebrow gameTitle">{marketPulsePhaseTitle(phase)}</p>
+            <h1>{step === MARKET_PULSE_EMOTION ? 'Настроение' : 'Про рынок'}</h1>
+          </div>
+          <div className="pulseStepBadge">{step === MARKET_PULSE_EMOTION ? '2 / 2' : '1 / 2'}</div>
+        </header>
+
+        <div className="pulseQuestionGrid single">
+          {step === MARKET_PULSE_ASSOCIATION ? (
+          <section className="pulseQuestionBlock">
+            <h2>{marketPulseAssociationQuestion(phase)}</h2>
+            <p className="muted">Выбери до {maxAssociationSelections} вариантов.</p>
+            <div className="chipGrid">
+              {(config.associationOptions || []).map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  className={associationIds.includes(option.id) ? 'surveyChip selected' : 'surveyChip'}
+                  disabled={!associationIds.includes(option.id) && associationIds.length >= maxAssociationSelections}
+                  onClick={() => toggleAssociation(option.id)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            {pulse.freeTextEnabled && (
+              <label className="pulseTextLabel">
+                Хочешь добавить свое слово?
+                <input
+                  value={associationCustomText}
+                  maxLength={customTextMaxLength}
+                  onChange={(event) => setAssociationCustomText(event.target.value)}
+                  placeholder="Напиши коротко"
+                />
+              </label>
+            )}
+          </section>
+          ) : (
+          <section className="pulseQuestionBlock">
+            <h2>{marketPulseEmotionQuestion(phase)}</h2>
+            <p className="muted">Выбери одно чувство.</p>
+            <div className="chipGrid emotionChips">
+              {(config.emotionOptions || []).map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  className={emotionId === option.id ? 'surveyChip selected' : 'surveyChip'}
+                  onClick={() => setEmotionId(emotionId === option.id ? '' : option.id)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            {pulse.freeTextEnabled && (
+              <label className="pulseTextLabel">
+                Хочешь добавить свое чувство?
+                <input
+                  value={emotionCustomText}
+                  maxLength={customTextMaxLength}
+                  onChange={(event) => setEmotionCustomText(event.target.value)}
+                  placeholder="Напиши коротко"
+                />
+              </label>
+            )}
+          </section>
+          )}
+        </div>
+
+        <footer className="pulsePlayerFooter">
+          <p className="muted">
+            {pulse.freeTextEnabled
+              ? 'Свободные слова проверяются перед общим экраном.'
+              : 'Сейчас свободные ответы не показываются.'}
+          </p>
+          <button className="primary big" disabled={!canSubmit} onClick={submitSurvey}>
+            {step === MARKET_PULSE_EMOTION ? 'Сохранить настроение' : 'Сохранить ассоциации'}
+          </button>
+        </footer>
+        {error && <p className="error">{error}</p>}
+      </section>
+    </Shell>
+  );
+}
+
+function MarketPulseSubmitted({ pulse }) {
+  const phase = pulse.activePhase || pulse.currentResponse?.surveyPhase || MARKET_PULSE_PRE;
+  const step = pulse.activeStep || pulse.currentResponse?.pollStep || MARKET_PULSE_ASSOCIATION;
+  const response = pulse.currentResponse || {};
+  const hasPendingText = step === MARKET_PULSE_EMOTION
+    ? response.emotionCustomStatus === 'free_text_pending'
+    : response.associationCustomStatus === 'free_text_pending';
+
+  return (
+    <Shell className="playerShell">
+      <section className="panel narrow centeredPanel pulseSavedPanel">
+        <p className="eyebrow gameTitle">{marketPulsePhaseTitle(phase)}</p>
+        <h1>Ответ сохранен</h1>
+        <p className="muted">
+          {step === MARKET_PULSE_EMOTION ? marketPulseSavedText(phase) : 'Скоро ведущий покажет следующий вопрос.'}
+        </p>
+        {hasPendingText && (
+          <div className="pulseNotice">
+            Твое слово сохранено. Перед показом на общем экране система проверит его.
+          </div>
+        )}
+      </section>
+    </Shell>
+  );
+}
+
+function MarketPulseStepWaiting({ pulse }) {
+  const phase = pulse.activePhase || MARKET_PULSE_PRE;
+  return (
+    <Shell className="playerShell">
+      <section className="panel narrow centeredPanel pulseSavedPanel">
+        <p className="eyebrow gameTitle">{marketPulsePhaseTitle(phase)}</p>
+        <h1>Ответ сохранен</h1>
+        <p className="muted">Ждем следующий мини-опрос от ведущего.</p>
+      </section>
+    </Shell>
+  );
 }
 
 function WaitingRoom({ state }) {
@@ -1532,6 +1780,7 @@ function TeacherApp({ state, error, setError }) {
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [aiInsights, setAiInsights] = useState(null);
   const [aiLoading, setAiLoading] = useState(false);
+  const [teacherTab, setTeacherTab] = useState('game');
 
   useEffect(() => {
     fetch('/api/info').then((response) => response.json()).then(setInfo).catch(() => {});
@@ -1693,6 +1942,12 @@ function TeacherApp({ state, error, setError }) {
         </div>
       </section>
 
+      <nav className="teacherTabs" aria-label="Разделы панели ведущего">
+        <button className={teacherTab === 'game' ? 'active' : ''} onClick={() => setTeacherTab('game')}>Игра</button>
+        <button className={teacherTab === 'surveys' ? 'active' : ''} onClick={() => setTeacherTab('surveys')}>Опросы</button>
+      </nav>
+
+      {teacherTab === 'game' ? (
       <section className="teacherGrid">
         <div className="teacherMain">
           <section className="panel teacherStats">
@@ -1845,6 +2100,47 @@ function TeacherApp({ state, error, setError }) {
 
         </aside>
       </section>
+      ) : (
+      <section className="teacherSurveyGrid">
+        <div className="teacherSurveyMain">
+          <MarketPulseTeacherPanel pulse={state.marketPulse} phase={state.phase} historyCount={(state.history || []).length} />
+        </div>
+
+        <aside className="teacherSide">
+          <section className="panel teacherStats surveyStats">
+            <Stat label="Игроки" value={state.playerCount} />
+            <Stat label="Подключены" value={state.connectedCount} />
+            <Stat label="Фаза" value={phaseLabel(state.phase)} />
+            <Stat label="Dashboard" value={state.dashboardView === 'summary' ? 'Итоги' : state.dashboardView === 'wifi' ? 'Wi-Fi' : 'Лобби'} />
+          </section>
+
+          <section className="panel">
+            <p className="eyebrow">Dashboard</p>
+            <div className="segmented">
+              <button className={state.dashboardView === 'join' ? 'active' : ''} onClick={() => socket.emit('teacher_dashboard_view', { view: 'join' })}>Лобби</button>
+              <button className={state.dashboardView === 'wifi' ? 'active' : ''} onClick={() => socket.emit('teacher_dashboard_view', { view: 'wifi' })}>Wi-Fi</button>
+              <button className={state.dashboardView === 'summary' ? 'active' : ''} onClick={() => socket.emit('teacher_dashboard_view', { view: 'summary' })}>Итоги</button>
+            </div>
+            {info && (
+              <div className="joinInfo">
+                <span>Адрес</span>
+                <strong>{info.joinUrl}</strong>
+              </div>
+            )}
+          </section>
+
+          <section className="panel">
+            <div className="sectionHeader">
+              <div>
+                <p className="eyebrow">Игроки</p>
+                <h2>Кто участвует</h2>
+              </div>
+            </div>
+            <PlayerRoster players={state.players} />
+          </section>
+        </aside>
+      </section>
+      )}
       {resetConfirmOpen && (
         <div className="confirmOverlay" role="presentation" onClick={() => setResetConfirmOpen(false)}>
           <section className="confirmDialog" role="dialog" aria-modal="true" aria-labelledby="resetConfirmTitle" onClick={(event) => event.stopPropagation()}>
@@ -1919,6 +2215,307 @@ function AiBriefList({ title, items = [], subdued = false }) {
       <ul>
         {items.map((item) => <li key={item}>{item}</li>)}
       </ul>
+    </div>
+  );
+}
+
+function MarketPulseTeacherPanel({ pulse, phase, historyCount }) {
+  if (!pulse?.enabled && !pulse?.hasAnyResponses) {
+    return (
+      <section className="panel pulseTeacherPanel">
+        <div className="sectionHeader">
+          <div>
+            <p className="eyebrow">Опрос</p>
+            <h2>Ассоциации рынка</h2>
+          </div>
+          <button className="ghost" onClick={() => socket.emit('teacher_market_pulse_settings', { enabled: true })}>Включить</button>
+        </div>
+        <p className="muted">Опрос отключен для занятия.</p>
+      </section>
+    );
+  }
+
+  const aggregates = pulse.aggregates || {};
+  const activePhase = pulse.activePhase;
+  const activeStep = pulse.activeStep;
+  const canStartPre = phase === 'lobby';
+  const canStartPost = ['result', 'game_over'].includes(phase) && historyCount > 0;
+  const preLocked = pulse.lockedSteps?.[MARKET_PULSE_PRE] || {};
+  const postLocked = pulse.lockedSteps?.[MARKET_PULSE_POST] || {};
+  const dashboardFocus = pulse.dashboardFocus || {};
+  const expected = aggregates.expectedCount || 0;
+  const canStartPreAssociation = canStartPre && !activeStep && !preLocked[MARKET_PULSE_ASSOCIATION];
+  const canStartPreEmotion = canStartPre && !activeStep && preLocked[MARKET_PULSE_ASSOCIATION] && !preLocked[MARKET_PULSE_EMOTION];
+  const canStartPostAssociation = canStartPost && !activeStep && !postLocked[MARKET_PULSE_ASSOCIATION];
+  const canStartPostEmotion = canStartPost && !activeStep && postLocked[MARKET_PULSE_ASSOCIATION] && !postLocked[MARKET_PULSE_EMOTION];
+
+  function startPulse(surveyPhase, pollStep) {
+    socket.emit('teacher_market_pulse_start', { surveyPhase, pollStep });
+  }
+
+  function isFocused(surveyPhase, pollStep) {
+    return dashboardFocus.surveyPhase === surveyPhase && dashboardFocus.pollStep === pollStep;
+  }
+
+  return (
+    <section className="panel pulseTeacherPanel">
+      <div className="sectionHeader pulseTeacherHeader">
+        <div>
+          <p className="eyebrow">Опрос</p>
+          <h2>Ассоциации рынка</h2>
+        </div>
+        <div className="pulseHeaderActions">
+          <button
+            className={activePhase === MARKET_PULSE_PRE && activeStep === MARKET_PULSE_ASSOCIATION ? 'warning active' : 'ghost'}
+            disabled={!canStartPreAssociation}
+            onClick={() => startPulse(MARKET_PULSE_PRE, MARKET_PULSE_ASSOCIATION)}
+          >
+            До игры: ассоциации
+          </button>
+          <button
+            className={activePhase === MARKET_PULSE_PRE && activeStep === MARKET_PULSE_EMOTION ? 'warning active' : 'ghost'}
+            disabled={!canStartPreEmotion}
+            onClick={() => startPulse(MARKET_PULSE_PRE, MARKET_PULSE_EMOTION)}
+          >
+            До игры: чувства
+          </button>
+          <button
+            className={activePhase === MARKET_PULSE_POST && activeStep === MARKET_PULSE_ASSOCIATION ? 'warning active' : 'ghost'}
+            disabled={!canStartPostAssociation}
+            onClick={() => startPulse(MARKET_PULSE_POST, MARKET_PULSE_ASSOCIATION)}
+          >
+            После: ассоциации
+          </button>
+          <button
+            className={activePhase === MARKET_PULSE_POST && activeStep === MARKET_PULSE_EMOTION ? 'warning active' : 'ghost'}
+            disabled={!canStartPostEmotion}
+            onClick={() => startPulse(MARKET_PULSE_POST, MARKET_PULSE_EMOTION)}
+          >
+            После: чувства
+          </button>
+          <button className="ghost" disabled={!activeStep} onClick={() => socket.emit('teacher_market_pulse_close')}>
+            Закрыть мини-опрос
+          </button>
+        </div>
+      </div>
+
+      <div className="pulseTeacherStats">
+        <Stat label="До: ассоциации" value={`${aggregates.preAssociationSubmitted || 0}/${expected}`} />
+        <Stat label="До: чувства" value={`${aggregates.preEmotionSubmitted || 0}/${expected}`} />
+        <Stat label="После: ассоциации" value={`${aggregates.postAssociationSubmitted || 0}/${expected}`} />
+        <Stat label="После: чувства" value={`${aggregates.postEmotionSubmitted || 0}/${expected}`} />
+        <Stat label="Свободных" value={aggregates.customAnswersCount || 0} />
+        <Stat label="На проверке" value={aggregates.manualReviewCount || 0} />
+      </div>
+
+      <div className="pulseSwitchRow">
+        <button
+          className={pulse.freeTextEnabled ? 'warning active' : 'ghost'}
+          onClick={() => socket.emit('teacher_market_pulse_settings', { freeTextEnabled: !pulse.freeTextEnabled })}
+        >
+          {pulse.freeTextEnabled ? 'Свободный ввод вкл' : 'Свободный ввод выкл'}
+        </button>
+        <button
+          className={pulse.showCustomOnDashboard ? 'warning active' : 'ghost'}
+          onClick={() => socket.emit('teacher_market_pulse_settings', { showCustomOnDashboard: !pulse.showCustomOnDashboard })}
+        >
+          {pulse.showCustomOnDashboard ? 'Свободные на экране' : 'Только готовые варианты'}
+        </button>
+      </div>
+
+      {activeStep ? (
+        <div className="pulseActiveNotice">
+          <strong>Открыт мини-опрос: {marketPulseStepName(activeStep)}</strong>
+          <span>Ученики видят только свои варианты. Dashboard не показывает текущие выборы до закрытия мини-опроса.</span>
+        </div>
+      ) : activePhase ? (
+        <div className="pulseActiveNotice">
+          <strong>Ассоциации зафиксированы</strong>
+          <span>Нажмите на закрытый блок ниже, чтобы вывести его на dashboard, или запустите мини-опрос про чувства.</span>
+        </div>
+      ) : null}
+
+      <div className="pulseTeacherGrid">
+        <MarketPulseDistribution
+          title="До игры: ассоциации"
+          items={aggregates.preAssociationDistribution}
+          surveyPhase={MARKET_PULSE_PRE}
+          pollStep={MARKET_PULSE_ASSOCIATION}
+          canShow={Boolean(preLocked[MARKET_PULSE_ASSOCIATION])}
+          active={isFocused(MARKET_PULSE_PRE, MARKET_PULSE_ASSOCIATION)}
+        />
+        <MarketPulseDistribution
+          title="После игры: ассоциации"
+          items={aggregates.postAssociationDistribution}
+          surveyPhase={MARKET_PULSE_POST}
+          pollStep={MARKET_PULSE_ASSOCIATION}
+          canShow={Boolean(postLocked[MARKET_PULSE_ASSOCIATION])}
+          active={isFocused(MARKET_PULSE_POST, MARKET_PULSE_ASSOCIATION)}
+        />
+        <MarketPulseDistribution
+          title="До игры: чувства"
+          items={aggregates.preEmotionDistribution}
+          surveyPhase={MARKET_PULSE_PRE}
+          pollStep={MARKET_PULSE_EMOTION}
+          canShow={Boolean(preLocked[MARKET_PULSE_EMOTION])}
+          active={isFocused(MARKET_PULSE_PRE, MARKET_PULSE_EMOTION)}
+        />
+        <MarketPulseDistribution
+          title="После игры: чувства"
+          items={aggregates.postEmotionDistribution}
+          surveyPhase={MARKET_PULSE_POST}
+          pollStep={MARKET_PULSE_EMOTION}
+          canShow={Boolean(postLocked[MARKET_PULSE_EMOTION])}
+          active={isFocused(MARKET_PULSE_POST, MARKET_PULSE_EMOTION)}
+        />
+      </div>
+
+      <MarketPulseResponseList responses={pulse.responses || []} />
+    </section>
+  );
+}
+
+function MarketPulseDistribution({ title, items = [], surveyPhase, pollStep, canShow = false, active = false }) {
+  const visible = items.slice(0, 6);
+  function showOnDashboard() {
+    if (!canShow) return;
+    socket.emit('teacher_market_pulse_dashboard_focus', { surveyPhase, pollStep });
+  }
+
+  return (
+    <button
+      type="button"
+      className={active ? 'pulseDistributionMini active' : 'pulseDistributionMini'}
+      disabled={!canShow}
+      onClick={showOnDashboard}
+    >
+      <div className="miniHeader">
+        <span>{title}</span>
+        <strong>{items.length ? items[0].count : '-'}</strong>
+      </div>
+      {visible.length ? (
+        <div className="pulseMiniBars">
+          {visible.map((item) => (
+            <div className="pulseMiniBar" key={item.label}>
+              <PulseWordLabel item={item} />
+              <div>
+                <i style={{ width: `${Math.max(8, (item.count / Math.max(1, visible[0].count)) * 100)}%` }} />
+              </div>
+              <strong>{item.count}</strong>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="muted">Ответов пока нет.</p>
+      )}
+      <small className="pulseDistributionAction">
+        {active ? 'На dashboard' : canShow ? 'Показать на dashboard' : 'Доступно после закрытия'}
+      </small>
+    </button>
+  );
+}
+
+function PulseWordLabel({ item }) {
+  const customCount = item.customCount || item.postCustomCount || 0;
+  return (
+    <span className="pulseWordLabel">
+      <b>{item.label}</b>
+      {customCount > 0 && (
+        <em className="pulseCustomOriginBadge">
+          {customCount > 1 ? `свое ${customCount}` : 'свое'}
+        </em>
+      )}
+    </span>
+  );
+}
+
+function MarketPulseResponseList({ responses = [] }) {
+  if (!responses.length) {
+    return <p className="muted">Сырые ответы появятся после отправки учениками.</p>;
+  }
+
+  return (
+    <div className="pulseResponseList">
+      {responses.slice().reverse().map((response) => (
+        <article className="pulseResponseCard" key={`${response.surveyPhase}-${response.playerId}`}>
+          <header>
+            <div>
+              <strong>{response.playerLabel}</strong>
+              <span>{response.surveyPhaseLabel}</span>
+            </div>
+            <small>{new Date(response.submittedAtTimestamp).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</small>
+          </header>
+          <div className="pulseResponseAnswers">
+            <div>
+              <span>Ассоциации</span>
+              <strong>{response.associationSelectedLabels.length ? response.associationSelectedLabels.join(', ') : '-'}</strong>
+            </div>
+            <div>
+              <span>Чувство</span>
+              <strong>{response.emotionSelectedLabel || '-'}</strong>
+            </div>
+          </div>
+          <MarketPulseCustomReview response={response} field="association" title="Свое слово" custom={response.associationCustom} />
+          <MarketPulseCustomReview response={response} field="emotion" title="Свое чувство" custom={response.emotionCustom} />
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function MarketPulseCustomReview({ response, field, title, custom }) {
+  const [draft, setDraft] = useState(custom?.publicText || custom?.raw || '');
+
+  useEffect(() => {
+    setDraft(custom?.publicText || custom?.raw || '');
+  }, [custom?.publicText, custom?.raw]);
+
+  if (!custom?.raw) return null;
+
+  function sendOverride(status, publicText = draft) {
+    socket.emit('teacher_market_pulse_override', {
+      surveyPhase: response.surveyPhase,
+      playerId: response.playerId,
+      field,
+      status,
+      publicText
+    });
+  }
+
+  function toggleDiscussion() {
+    socket.emit('teacher_market_pulse_discussion', {
+      surveyPhase: response.surveyPhase,
+      playerId: response.playerId,
+      field,
+      selected: !custom.selectedForDiscussion
+    });
+  }
+
+  return (
+    <div className="pulseCustomReview">
+      <div className="pulseCustomHeader">
+        <span>{title}</span>
+        <b className={`customStatus ${customStatusClass(custom.status, custom.aiUnavailable)}`}>
+          {customStatusLabel(custom.status, custom.aiUnavailable)}
+        </b>
+      </div>
+      <div className="pulseCustomText">
+        <span>Сырой текст</span>
+        <strong>{custom.raw}</strong>
+      </div>
+      <label>
+        Публичная форма
+        <input value={draft} maxLength={40} onChange={(event) => setDraft(event.target.value)} />
+      </label>
+      {custom.reason && <p className="muted">{custom.reason}</p>}
+      <div className="pulseModerationActions">
+        <button className="success" onClick={() => sendOverride(custom.raw === draft ? 'approved' : 'normalized')}>Показать</button>
+        <button className="ghost" onClick={() => sendOverride('normalized')}>Переименовать</button>
+        <button className="danger" onClick={() => sendOverride('hidden', '')}>Скрыть</button>
+        <button className={custom.selectedForDiscussion ? 'warning active' : 'ghost'} onClick={toggleDiscussion}>
+          {custom.selectedForDiscussion ? 'В обсуждении' : 'Обсудить'}
+        </button>
+      </div>
     </div>
   );
 }
@@ -2631,6 +3228,116 @@ function RoundWinners({ rounds }) {
   );
 }
 
+function MarketPulseDashboard({ pulse }) {
+  const aggregates = pulse?.aggregates || {};
+  const activePhase = pulse?.activePhase;
+  const activeStep = pulse?.activeStep;
+  const dashboardFocus = pulse?.dashboardFocus || null;
+  const expected = aggregates.expectedCount || 0;
+  const focusedItems = dashboardFocus
+    ? marketPulseDistributionFor(aggregates, dashboardFocus.surveyPhase, dashboardFocus.pollStep)
+    : [];
+  const focusedSubmitted = dashboardFocus
+    ? marketPulseSubmittedFor(aggregates, dashboardFocus.surveyPhase, dashboardFocus.pollStep)
+    : 0;
+  const activeSubmitted = activePhase && activeStep
+    ? marketPulseSubmittedFor(aggregates, activePhase, activeStep)
+    : 0;
+  const submitted = dashboardFocus ? focusedSubmitted : activeSubmitted;
+  const title = dashboardFocus
+    ? marketPulseDisplayTitle(dashboardFocus.surveyPhase, dashboardFocus.pollStep)
+    : activeStep
+      ? 'Идет мини-опрос'
+      : 'Опрос не выбран';
+
+  return (
+    <main className="dashboardScreen pulseDashboardScreen">
+      <section className="pulseDashboard">
+        <header className="pulseDashboardHeader">
+          <div>
+            <p className="eyebrow gameTitle">Buy & Sell</p>
+            <h1>{title}</h1>
+          </div>
+          <div className="dashboardMetric">
+            <span>Ответы</span>
+            <strong>{submitted}/{expected}</strong>
+          </div>
+        </header>
+
+        {dashboardFocus ? (
+          <div className="pulseCompareGrid single">
+            <PulseBigDistribution
+              title={marketPulseDisplayTitle(dashboardFocus.surveyPhase, dashboardFocus.pollStep)}
+              items={focusedItems}
+              accent
+            />
+          </div>
+        ) : (
+          <section className="pulseDashboardWaiting">
+            <p className="eyebrow">{activeStep ? marketPulseDisplayTitle(activePhase, activeStep) : 'Витрина'}</p>
+            <h2>{activeStep ? 'Голоса собираются без показа вариантов' : 'Ведущий выберет блок во вкладке «Опросы»'}</h2>
+            <p>
+              {activeStep
+                ? 'Игроки видят только свой выбор. Результаты появятся здесь после закрытия мини-опроса и выбора блока ведущим.'
+                : 'Откройте Teacher, вкладку «Опросы», и нажмите на закрытый блок: до игры ассоциации, до игры чувства, после игры ассоциации или после игры чувства.'}
+            </p>
+          </section>
+        )}
+      </section>
+    </main>
+  );
+}
+
+function PulseBigDistribution({ title, items = [], accent = false }) {
+  const visible = items.slice(0, 8);
+  const max = Math.max(1, visible[0]?.count || 0);
+
+  return (
+    <section className={accent ? 'pulseBigDistribution accent' : 'pulseBigDistribution'}>
+      <h2>{title}</h2>
+      {visible.length ? (
+        <div className="pulseBigBars">
+          {visible.map((item) => (
+            <div className="pulseBigBar" key={item.label}>
+              <PulseWordLabel item={item} />
+              <div>
+                <i style={{ width: `${Math.max(10, (item.count / max) * 100)}%` }} />
+              </div>
+              <strong>{item.count}</strong>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="dashboardLead">Ответы появятся здесь без имен игроков.</p>
+      )}
+    </section>
+  );
+}
+
+function PulseDeltaPanel({ items = [] }) {
+  const visible = items.slice(0, 5);
+  return (
+    <section className="pulseDeltaPanel">
+      <p className="eyebrow">Выросло после игры</p>
+      {visible.length ? (
+        <div className="pulseDeltaList">
+          {visible.map((item) => (
+            <div key={item.label}>
+              <strong>
+                {item.label}
+                {item.customCount > 0 && <em className="pulseCustomOriginBadge">{item.customCount > 1 ? `свое ${item.customCount}` : 'свое'}</em>}
+              </strong>
+              <span>+{item.delta}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="dashboardLead">Сравнение появится после финального опроса.</p>
+      )}
+    </section>
+  );
+}
+
 function DashboardApp({ state }) {
   useEffect(() => {
     socket.emit('join_dashboard');
@@ -2659,6 +3366,10 @@ function DashboardApp({ state }) {
       ? Math.floor(state.playerCount / 2)
       : state.progress?.totalPairs ?? Math.floor(state.playerCount / 2)
     : '-';
+
+  if (state?.dashboardView === 'summary' && (state.marketPulse?.activePhase || state.marketPulse?.hasAnyResponses) && ['lobby', 'result', 'game_over'].includes(state.phase)) {
+    return <MarketPulseDashboard pulse={state.marketPulse} />;
+  }
 
   if (!state || state.dashboardView === 'join' || state.phase === 'lobby') {
     return (
