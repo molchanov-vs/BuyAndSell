@@ -1,15 +1,18 @@
 {
   "description": "Изменяемые параметры Scenario 4. Repeated Pairs сохраняет пары между раундами; приватные значения и предложения остаются внутри выбранного коридора.",
   "defaultSettings": {
-    "roundsTotal": 2,
+    "roundsTotal": 5,
     "buyerMax": 100,
     "sellerMin": 60,
     "dealSeconds": 90
   },
   "options": {
     "roundsTotal": [
+      1,
       2,
-      3
+      3,
+      4,
+      5
     ],
     "dealSeconds": [
       60,

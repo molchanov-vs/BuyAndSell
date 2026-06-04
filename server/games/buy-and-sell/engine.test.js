@@ -45,7 +45,7 @@ function settleCurrentRound(game) {
 
 test('normalizes training settings to a valid buyer seller range', () => {
   assert.deepEqual(normalizeSettings({ roundsTotal: 9, buyerMax: 3, sellerMin: 5, dealSeconds: 999 }), {
-    roundsTotal: 1,
+    roundsTotal: 5,
     buyerMax: 6,
     sellerMin: 5,
     dealSeconds: 120
@@ -83,8 +83,8 @@ test('starts scenario 1 by assigning buyer seller pairs with open data', () => {
   assert.equal(buyerState.phase, 'decision');
   assert.equal(buyerState.me.role, 'buyer');
   assert.equal(sellerState.me.role, 'seller');
-  assert.equal(buyerState.pair.buyerMax, 10);
-  assert.equal(buyerState.pair.sellerMin, 5);
+  assert.equal(buyerState.pair.buyerMax, 100);
+  assert.equal(buyerState.pair.sellerMin, 60);
   assert.equal(buyerState.pair.firstMoverRole, 'buyer');
   assert.equal(buyerState.pair.firstMoverId, buyer.id);
   assert.equal(buyerState.pair.responderRole, 'seller');
@@ -99,27 +99,27 @@ test('valid offer can be accepted and computes both sides benefit', () => {
   const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
   game.start();
 
-  const offer = game.submitOffer(buyer.id, 7);
+  const offer = game.submitOffer(buyer.id, 80);
   assert.equal(offer.ok, true);
   assert.deepEqual(offer.dealPreview, {
-    price: 7,
-    buyerBenefit: 3,
-    sellerBenefit: 2,
-    totalSurplus: 5,
-    buyerShare: 0.6,
-    sellerShare: 0.4
+    price: 80,
+    buyerBenefit: 20,
+    sellerBenefit: 20,
+    totalSurplus: 40,
+    buyerShare: 0.5,
+    sellerShare: 0.5
   });
 
   const accepted = game.acceptOffer(seller.id);
   assert.equal(accepted.ok, true);
-  assert.equal(accepted.deal.price, 7);
-  assert.equal(accepted.deal.buyerBenefit, 3);
-  assert.equal(accepted.deal.sellerBenefit, 2);
+  assert.equal(accepted.deal.price, 80);
+  assert.equal(accepted.deal.buyerBenefit, 20);
+  assert.equal(accepted.deal.sellerBenefit, 20);
 
   const teacherState = game.publicStateForTeacher();
   assert.equal(teacherState.phase, 'result');
   assert.equal(teacherState.round.result.completedPairs, 1);
-  assert.equal(teacherState.round.result.averagePrice, 7);
+  assert.equal(teacherState.round.result.averagePrice, 80);
 
   const buyerState = game.publicStateForPlayer(buyer.id);
   const sellerState = game.publicStateForPlayer(seller.id);
@@ -136,9 +136,9 @@ test('offer after completed round explains that the round is over', () => {
   const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
   game.start();
 
-  assert.equal(game.submitOffer(buyer.id, 7).ok, true);
+  assert.equal(game.submitOffer(buyer.id, 80).ok, true);
   assert.equal(game.acceptOffer(seller.id).ok, true);
-  assert.match(game.submitOffer(buyer.id, 8).error, /Раунд уже завершен/);
+  assert.match(game.submitOffer(buyer.id, 81).error, /Раунд уже завершен/);
 });
 
 test('offers outside the shared range are rejected with clear reasons', () => {
@@ -147,8 +147,8 @@ test('offers outside the shared range are rejected with clear reasons', () => {
   game.addOrReconnectPlayer({ name: 'Борис' });
   game.start();
 
-  assert.match(game.submitOffer(buyer.id, 4).error, /слишком низкая/);
-  assert.match(game.submitOffer(buyer.id, 11).error, /слишком высокая/);
+  assert.match(game.submitOffer(buyer.id, 59).error, /слишком низкая/);
+  assert.match(game.submitOffer(buyer.id, 101).error, /слишком высокая/);
 });
 
 test('training flow allows only buyer first offer and seller response', () => {
@@ -157,20 +157,20 @@ test('training flow allows only buyer first offer and seller response', () => {
   const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
   game.start();
 
-  assert.match(game.submitOffer(seller.id, 8).error, /Buyer/);
-  assert.equal(game.submitOffer(buyer.id, 6).ok, true);
-  assert.match(game.submitOffer(seller.id, 8).error, /принять или отклонить/);
+  assert.match(game.submitOffer(seller.id, 80).error, /Buyer/);
+  assert.equal(game.submitOffer(buyer.id, 70).ok, true);
+  assert.match(game.submitOffer(seller.id, 80).error, /принять или отклонить/);
 
   const buyerState = game.publicStateForPlayer(buyer.id);
-  assert.equal(buyerState.pair.currentOffer.price, 6);
+  assert.equal(buyerState.pair.currentOffer.price, 70);
   assert.equal(buyerState.pair.currentOffer.proposerId, buyer.id);
   assert.equal(buyerState.pair.turn, 'response');
   assert.equal(buyerState.pair.turnPlayerId, seller.id);
 
   const accepted = game.acceptOffer(seller.id);
   assert.equal(accepted.ok, true);
-  assert.equal(accepted.deal.buyerBenefit, 4);
-  assert.equal(accepted.deal.sellerBenefit, 1);
+  assert.equal(accepted.deal.buyerBenefit, 30);
+  assert.equal(accepted.deal.sellerBenefit, 10);
 });
 
 test('setPause is idempotent and preserves resumed decision flow', () => {
@@ -191,7 +191,7 @@ test('setPause is idempotent and preserves resumed decision flow', () => {
   const buyerState = game.publicStateForPlayer(buyer.id);
   assert.equal(buyerState.isPaused, false);
   assert.equal(buyerState.timerEndsAt - currentTime, 110_000);
-  assert.equal(game.submitOffer(buyer.id, 7).ok, true);
+  assert.equal(game.submitOffer(buyer.id, 80).ok, true);
   assert.equal(game.acceptOffer(seller.id).ok, true);
 });
 
@@ -201,7 +201,7 @@ test('seller rejection settles the pair without a deal', () => {
   const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
   game.start();
 
-  assert.equal(game.submitOffer(buyer.id, 6).ok, true);
+  assert.equal(game.submitOffer(buyer.id, 70).ok, true);
   const rejected = game.rejectOffer(seller.id);
 
   assert.equal(rejected.ok, true);
@@ -210,7 +210,7 @@ test('seller rejection settles the pair without a deal', () => {
   assert.equal(teacherState.phase, 'result');
   assert.equal(teacherState.pairs[0].status, 'no_deal');
   assert.equal(teacherState.pairs[0].noDealReason, 'rejected');
-  assert.equal(teacherState.round.result.pairs[0].firstOffer.price, 6);
+  assert.equal(teacherState.round.result.pairs[0].firstOffer.price, 70);
 });
 
 test('round two swaps roles and buyer remains the first mover role', () => {
@@ -220,7 +220,7 @@ test('round two swaps roles and buyer remains the first mover role', () => {
   const secondPlayer = game.addOrReconnectPlayer({ name: 'Борис' }).player;
   game.start();
 
-  assert.equal(game.submitOffer(firstPlayer.id, 7).ok, true);
+  assert.equal(game.submitOffer(firstPlayer.id, 80).ok, true);
   assert.equal(game.acceptOffer(secondPlayer.id).ok, true);
   assert.equal(game.nextRound().ok, true);
 
@@ -258,11 +258,12 @@ test('first three scenarios rotate roles and reshuffle partners between rounds',
 
 test('scenario can be changed after final without resetting connected players', () => {
   const game = createBuyAndSellGame();
+  game.updateSettings({ roundsTotal: 1 });
   const buyer = game.addOrReconnectPlayer({ name: 'Аня' }).player;
   const seller = game.addOrReconnectPlayer({ name: 'Борис' }).player;
   game.start();
 
-  assert.equal(game.submitOffer(buyer.id, 7).ok, true);
+  assert.equal(game.submitOffer(buyer.id, 80).ok, true);
   assert.equal(game.acceptOffer(seller.id).ok, true);
   assert.equal(game.nextRound().gameOver, true);
 
@@ -705,7 +706,7 @@ test('enabled bots randomly offer prices and settle all bot pairs', () => {
   assert.equal(teacherState.phase, 'result');
   assert.equal(teacherState.round.result.totalPairs, 10);
   assert.equal(teacherState.round.result.completedPairs, 10);
-  assert.equal(teacherState.round.result.averagePrice, 8);
+  assert.equal(teacherState.round.result.averagePrice, 80);
 });
 
 test('bot auto-advance can run a full multi-round simulation', () => {

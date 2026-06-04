@@ -1,9 +1,9 @@
 {
   "description": "Изменяемые параметры Scenario 1. Можно править вручную перед занятием; панель ведущего перечитает файл при обновлении страницы, если раунд не идет.",
   "defaultSettings": {
-    "roundsTotal": 1,
-    "buyerMax": 10,
-    "sellerMin": 5,
+    "roundsTotal": 5,
+    "buyerMax": 100,
+    "sellerMin": 60,
     "dealSeconds": 120
   },
   "options": {

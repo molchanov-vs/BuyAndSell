@@ -1,7 +1,7 @@
 {
   "description": "Изменяемые параметры Scenario 2. buyerMax задает максимальную цену сценария, sellerMin задает минимальную цену сценария; приватные значения и предложения остаются внутри этого коридора. Минимальный зазор приватных значений задается в data/level-2.json.",
   "defaultSettings": {
-    "roundsTotal": 2,
+    "roundsTotal": 5,
     "buyerMax": 100,
     "sellerMin": 60,
     "dealSeconds": 60
