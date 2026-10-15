@@ -3809,6 +3809,8 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
   }
 
   return {
+    snapshot: () => structuredClone(state),
+    restore: (snapshot) => { state = structuredClone(snapshot); },
     acceptOffer,
     acceptMarketOffer,
     addOrReconnectPlayer,

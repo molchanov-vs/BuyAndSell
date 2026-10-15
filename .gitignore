@@ -34,3 +34,6 @@ test-results/
 client/.DS_Store
 .vscode/
 .idea/
+
+# Persistent local profiles and encryption keys
+.local-data/

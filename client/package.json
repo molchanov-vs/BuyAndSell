@@ -15,7 +15,8 @@
     "react-dom": "^18.2.0",
     "recharts": "^2.12.7",
     "socket.io-client": "^4.7.5",
-    "vite": "^5.2.11"
+    "vite": "^5.2.11",
+    "@decisionlab/platform": "file:../packages/decisionlab-platform"
   },
   "devDependencies": {}
 }

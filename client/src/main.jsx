@@ -2,14 +2,17 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { io } from 'socket.io-client';
 import './styles.css';
+import { PlayerGate, TeacherGate, TrackingNotice, installGameCommands } from '@decisionlab/platform/client';
 
-const socket = io();
+const socket = io({ autoConnect: false });
 const currentPath = window.location.pathname;
 const isTeacher = currentPath === '/teacher';
 const isDashboard = currentPath === '/dashboard';
-const PLAYER_STORAGE_KEY = 'buyAndSellPlayerId';
-const TEACHER_STORAGE_KEY = 'buyAndSellTeacher';
-const TEACHER_PASSWORD_KEY = 'buyAndSellTeacherPassword';
+installGameCommands(socket, { teacher: isTeacher });
+// Retire unverified legacy browser identities and stored teacher credentials.
+localStorage.removeItem('buyAndSellPlayerId');
+sessionStorage.removeItem('buyAndSellTeacher');
+sessionStorage.removeItem('buyAndSellTeacherPassword');
 const MARKET_PULSE_PRE = 'pre_game';
 const MARKET_PULSE_POST = 'post_game';
 const MARKET_PULSE_ASSOCIATION = 'association';
@@ -32,9 +35,6 @@ function useSocketState() {
     const handleJoinError = (payload) => setError(payload.message);
     const handleTeacherAuthError = (payload) => setError(payload.message);
     const handleSessionReset = () => {
-      if (!isTeacher && !isDashboard) {
-        localStorage.removeItem(PLAYER_STORAGE_KEY);
-      }
       setState(null);
     };
 
@@ -668,94 +668,23 @@ function cleanIntegerDraft(value) {
 
 function App() {
   const { state, error, setError } = useSocketState();
-  if (isDashboard) return <DashboardApp state={state} />;
-  return isTeacher ? (
-    <TeacherApp state={state} error={error} setError={setError} />
-  ) : (
-    <PlayerApp state={state} error={error} setError={setError} />
-  );
+  if (isDashboard) return <><TrackingNotice state={state} socket={socket}/><DashboardApp state={state} /></>;
+  if (isTeacher) return <TeacherGate socket={socket}><TrackingNotice state={state} socket={socket} teacher/><TeacherApp state={state} error={error} setError={setError}/></TeacherGate>;
+  return <PlayerGate socket={socket}>{({participant,onOpenProfile})=><><TrackingNotice state={state} socket={socket}/><button className="platform-profile-button" onClick={onOpenProfile}>Профиль</button><PlayerApp state={state} error={error} setError={setError} participant={participant} onOpenProfile={onOpenProfile}/></>}</PlayerGate>;
 }
 
-function PlayerApp({ state, error, setError }) {
-  const [name, setName] = useState('');
-  const [joined, setJoined] = useState(Boolean(localStorage.getItem(PLAYER_STORAGE_KEY)));
-  const [nicknames, setNicknames] = useState([]);
+function PlayerApp({ state, error, setError, participant, onOpenProfile }) {
+  const [joined, setJoined] = useState(false);
   useAutoFullscreen(true);
-
   useEffect(() => {
-    fetch('/api/player-nicknames')
-      .then((response) => response.json())
-      .then((items) => setNicknames(Array.isArray(items) ? pickRandomItems(items, 5) : []))
-      .catch(() => setNicknames([]));
-  }, []);
-
-  useEffect(() => {
-    const playerId = localStorage.getItem(PLAYER_STORAGE_KEY);
-    if (playerId) socket.emit('reconnect_player', { playerId });
-
-    const handleJoinAck = (payload) => {
-      localStorage.setItem(PLAYER_STORAGE_KEY, payload.playerId);
-      setJoined(true);
-      setError('');
-    };
-    const handleReconnectAck = (payload) => {
-      localStorage.setItem(PLAYER_STORAGE_KEY, payload.playerId);
-      setJoined(true);
-      setError('');
-    };
-
-    socket.on('join_ack', handleJoinAck);
-    socket.on('reconnect_ack', handleReconnectAck);
-
-    return () => {
-      socket.off('join_ack', handleJoinAck);
-      socket.off('reconnect_ack', handleReconnectAck);
-    };
-  }, [setError]);
-
-  function join(event) {
-    event.preventDefault();
-    socket.emit('join_game', {
-      name,
-      playerId: localStorage.getItem(PLAYER_STORAGE_KEY)
-    });
-  }
-
-  if (!joined || !state?.me) {
-    return (
-      <Shell className="playerShell">
-        <section className="panel narrow joinPanel">
-          <p className="eyebrow gameTitle">Buy & Sell</p>
-          <h1>Вход в игру</h1>
-          <form onSubmit={join} className="stack">
-            <input
-              autoFocus
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="Имя игрока"
-              maxLength={24}
-            />
-            {nicknames.length > 0 && (
-              <div className="nicknamePicker">
-                {nicknames.map((nickname) => (
-                  <button
-                    key={nickname}
-                    type="button"
-                    className={name === nickname ? 'nicknameOption active' : 'nicknameOption'}
-                    onClick={() => setName(nickname)}
-                  >
-                    {nickname}
-                  </button>
-                ))}
-              </div>
-            )}
-            <button className="primary" type="submit">Войти</button>
-          </form>
-          {error && <p className="error">{error}</p>}
-        </section>
-      </Shell>
-    );
-  }
+    const join = () => socket.emit('join_game');
+    const done = () => { setJoined(true); setError(''); };
+    const reset = () => { setJoined(false); join(); };
+    socket.on('connect', join); socket.on('join_ack', done); socket.on('reconnect_ack', done); socket.on('session_reset', reset);
+    socket.connect();
+    return () => { socket.off('connect', join); socket.off('join_ack', done); socket.off('reconnect_ack', done); socket.off('session_reset', reset); socket.disconnect(); };
+  }, [participant.id]);
+  if (!joined || !state?.me) return <Shell><h1>Подключаемся к игре…</h1>{error && <p className="error">{error}</p>}<button onClick={()=>socket.emit('join_game')}>Повторить вход</button><button onClick={onOpenProfile}>Профиль</button></Shell>;
 
   if (state.productPulse?.activeStep) {
     return state.productPulse.submitted
@@ -2052,8 +1981,6 @@ function PlayerResult({ state }) {
 }
 
 function TeacherApp({ state, error, setError }) {
-  const [password, setPassword] = useState('');
-  const [unlocked, setUnlocked] = useState(sessionStorage.getItem(TEACHER_STORAGE_KEY) === '1');
   const [info, setInfo] = useState(null);
   const [settings, setSettings] = useState(null);
   const [settingsDraft, setSettingsDraft] = useState(null);
@@ -2065,34 +1992,6 @@ function TeacherApp({ state, error, setError }) {
 
   useEffect(() => {
     fetch('/api/info').then((response) => response.json()).then(setInfo).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (!unlocked) return;
-
-    const teacherPassword = sessionStorage.getItem(TEACHER_PASSWORD_KEY) || password;
-    if (!teacherPassword) {
-      sessionStorage.removeItem(TEACHER_STORAGE_KEY);
-      sessionStorage.removeItem(TEACHER_PASSWORD_KEY);
-      setUnlocked(false);
-      return;
-    }
-
-    socket.emit('join_as_teacher', { password: teacherPassword });
-  }, [unlocked, password]);
-
-  useEffect(() => {
-    const handleTeacherAuthError = () => {
-      sessionStorage.removeItem(TEACHER_STORAGE_KEY);
-      sessionStorage.removeItem(TEACHER_PASSWORD_KEY);
-      setPassword('');
-      setUnlocked(false);
-    };
-
-    socket.on('teacher_auth_error', handleTeacherAuthError);
-    return () => {
-      socket.off('teacher_auth_error', handleTeacherAuthError);
-    };
   }, []);
 
   useEffect(() => {
@@ -2125,13 +2024,6 @@ function TeacherApp({ state, error, setError }) {
     setAiInsights(null);
     setAiLoading(false);
   }, [state?.sessionId, state?.activeScenarioId]);
-
-  function unlock(event) {
-    event.preventDefault();
-    sessionStorage.setItem(TEACHER_STORAGE_KEY, '1');
-    sessionStorage.setItem(TEACHER_PASSWORD_KEY, password);
-    setUnlocked(true);
-  }
 
   function updateSetting(key, value) {
     const next = { ...(settings || state.settings), [key]: Number(value) };
@@ -2171,27 +2063,6 @@ function TeacherApp({ state, error, setError }) {
   function confirmReset() {
     setResetConfirmOpen(false);
     socket.emit('teacher_reset');
-  }
-
-  if (!unlocked) {
-    return (
-      <Shell>
-        <section className="panel narrow">
-          <p className="eyebrow gameTitle">Buy & Sell</p>
-          <h1>Код ведущего</h1>
-          <form className="stack" onSubmit={unlock}>
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="Введите код"
-            />
-            <button className="primary" type="submit">Открыть панель</button>
-          </form>
-          {error && <p className="error">{error}</p>}
-        </section>
-      </Shell>
-    );
   }
 
   if (!state || !settings || !settingsDraft) return <LoadingScreen />;
@@ -2428,7 +2299,7 @@ function TeacherApp({ state, error, setError }) {
           <section className="confirmDialog" role="dialog" aria-modal="true" aria-labelledby="resetConfirmTitle" onClick={(event) => event.stopPropagation()}>
             <p className="eyebrow">Подтверждение</p>
             <h2 id="resetConfirmTitle">Сбросить игру?</h2>
-            <p className="muted">Текущий раунд, пары и история игры будут очищены.</p>
+            <p className="muted">Начнётся новое занятие. Сохранённые результаты останутся в архиве.</p>
             <div className="confirmActions">
               <button className="ghost" onClick={() => setResetConfirmOpen(false)}>Отмена</button>
               <button className="danger" onClick={confirmReset}>Да, сбросить</button>
@@ -3904,7 +3775,9 @@ function PulseDeltaPanel({ items = [] }) {
 
 function DashboardApp({ state }) {
   useEffect(() => {
-    socket.emit('join_dashboard');
+    const join=()=>socket.emit('join_dashboard');
+    socket.on('connect',join);socket.connect();
+    return ()=>{socket.off('connect',join);socket.disconnect();};
   }, []);
 
   const isMarketScenario = Boolean(state?.scenario?.market);
