@@ -193,3 +193,81 @@
   .teacherScreen :is(.teacherTabs,.segmented) button { padding-inline: 10px; }
   .teacherScreen .lobbyRoster .sectionHeader { align-items: start; }
 }
+
+/* The control column stays in the same place through each phase. */
+.teacher-workspace .tw-nav strong { font-weight:800; letter-spacing:-.03em; font-size:18px }
+.teacher-workspace .tw-nav strong::before { content:""; width:30px; height:30px; background:var(--green); border-radius:9px; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Cpath fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M7 11h16l-4-4m4 12H7l4 4'/%3E%3C/svg%3E") }
+.teacherScreen .teacherHeader { margin-bottom:18px }
+.teacherScreen .teacherHeader h1 { font-size:clamp(28px,2.7vw,42px); font-weight:800 }
+.teacherScreen .gameTitle { text-transform:none; letter-spacing:0; font-size:15px; font-weight:650 }
+.teacherScreen .teacherState strong { font-size:26px }
+.teacherScreen .panel,.botDrawer { border-radius:18px; box-shadow:0 2px 6px #17372a06; }
+.teacherScreen .teacherStats:not(.surveyStats) .stat { gap:8px; padding-inline:16px }
+.teacherScreen .teacherStats:not(.surveyStats) .stat span { display:flex; align-items:center; gap:7px; font-size:14px; line-height:1.3; }
+.teacherScreen .teacherStats svg,.roundSetup h2 svg,.botDrawer summary svg { color:var(--green) }
+.teacherScreen .teacherStats:not(.surveyStats) strong { font-size:33px; letter-spacing:-.035em }
+.teacherScreen .roundSetup h2,.botDrawer summary,.teacherScreen .phaseActions button { display:flex; align-items:center; gap:10px; }
+.roundSetup h2 { margin:0 0 18px }
+.teacherScreen .roundSetup .scenarioNote { margin-top:10px; font-size:14px; line-height:1.45 }
+.roundFields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin:18px 0; }
+.roundFields label:nth-child(4) { grid-area:1/2 }
+.teacherScreen .roundFields label { margin:0; min-width:0; font-size:13px }
+.teacherScreen .roundFields input,.teacherScreen .roundSetup select { font-size:16px; font-weight:650; padding:9px 10px; min-height:48px; }
+.teacherScreen .roundFields p { display:none }
+.phaseActions { display:grid; gap:8px; padding-top:16px; border-top:1px solid var(--edge); text-align:center }
+.teacherScreen .phaseActions button { justify-content:center; min-height:48px; font-size:16px; font-weight:740; border-radius:12px }
+.teacherScreen .phaseActions .primary { min-height:54px; font-size:17px }
+.teacherScreen .phaseActions .primary:disabled { background:#e1ebe6; color:#516a60; border:0 }
+.teacherScreen .phaseActions .resetLink { color:#94504d; font-size:14px; background:transparent; border:none; font-weight:650 }
+.teacherScreen .phaseActions .muted { font-size:13px }
+.lobbyEmpty { display:flex; gap:24px; align-items:center; justify-content:center; min-height:clamp(190px,29vh,312px); padding:12px; }
+.lobbyEmpty img { width:clamp(142px,17vw,270px); }
+.lobbyEmpty h3 { margin:0 0 10px; font-size:clamp(20px,1.8vw,26px); }
+.lobbyEmpty p { margin:0; color:var(--muted); line-height:1.6; max-width:34ch }
+.botDrawer { min-width:0; border:1px solid var(--edge); background:white; }
+.botDrawer summary { min-height:62px; cursor:pointer; padding:12px 20px; font-weight:720; list-style:none }
+.botDrawer summary::-webkit-details-marker { display:none }
+.botDrawer summary svg:last-child { margin-left:auto }
+.botDrawer[open] summary svg:last-child { transform:rotate(180deg) }
+.teacherScreen .botDrawer .panel { border:0; box-shadow:none; padding-top:0 }
+.teacherScreen .botMetrics { grid-template-columns:repeat(4,minmax(0,1fr)) }
+.teacherScreen .rosterItem:not(.disconnected,.bot) { background:var(--paper); border:0; border-radius:12px; }
+.teacherScreen .pairsTable table { min-width:710px }
+.teacherScreen .pairsTable th { font-size:14px; white-space:normal; text-transform:none; letter-spacing:0 }
+.teacherScreen .pairsTable td { font-size:14px; }
+.teacherScreen .pairsTable td:is(:nth-child(4),:last-child), .teacherScreen .pairsTable .statusBadge { white-space:nowrap; overflow-wrap:normal; }
+@media (min-width:1121px) {
+  .teacherScreen .teacherGrid { grid-template-columns:minmax(0,1fr) clamp(358px,29vw,420px) }
+}
+@media (max-width:1120px) {
+  .teacherScreen .teacherStats:not(.surveyStats) .stat span svg { display:none }
+  .teacherScreen .teacherStats:not(.surveyStats) .stat { padding-inline:12px }
+  .teacherScreen .teacherStats:not(.surveyStats) .stat span { min-height:36px }
+}
+@media (max-width:640px) {
+  .lobbyEmpty { flex-direction:column; text-align:center; }
+  .teacherScreen .botMetrics { grid-template-columns:1fr 1fr }
+  .teacherScreen .teacherTabs { width:100% }
+  .teacherScreen .teacherTabs button { flex:1 }
+}
+
+.teacherScreen .roundSetup.inPlay { display:flex; flex-direction:column; }
+.teacherScreen .roundSetup.inPlay .controlsTitle { order:-2; margin-bottom:0 }
+.teacherScreen .roundSetup.inPlay .phaseActions { order:-1; border-top:0; border-bottom:1px solid var(--edge); padding-bottom:12px; margin-bottom:16px; }
+.teacherScreen .roundSetup.inPlay .scenarioNote { display:none }
+.teacherScreen .roundSetup.inPlay .roundFields { margin:12px 0 0 }
+.teacherScreen .roundSetup .scenarioNote { font-weight:520 }
+.teacherScreen .roundSetup :disabled { opacity:1; }
+.teacherScreen .roundSetup button.primary:disabled { background:#ddede6; }
+@media (min-width:901px) and (max-height:820px) {
+  .teacherScreen { padding-block:14px }
+  .teacherScreen .teacherHeader { margin-bottom:12px }
+  .teacherScreen .teacherHeader h1 { font-size:30px }
+  .teacherScreen .teacherToolbar { margin-bottom:12px }
+  .teacherScreen .roundSetup { padding:16px 18px }
+  .teacherScreen .roundSetup h2 { margin-bottom:10px }
+  .teacherScreen .roundFields { margin:12px 0; gap:10px 12px; }
+  .teacherScreen .phaseActions { gap:4px; padding-top:12px }
+  .teacherScreen .phaseActions .resetLink { min-height:40px }
+  .teacherScreen .roundSetup label { gap:4px }
+}

@@ -371,7 +371,7 @@ test('match fill bot is visible to partner and acts without enabling test bots',
   const botPlayer = [pair.buyer, pair.seller].find((player) => player.isBot);
   assert.equal(pair.status, 'deal');
   assert.equal(botPlayer.botType, 'match_fill_bot');
-  assert.equal(game.publicStateForPlayer(botPlayer.id).me.badges.length, 0);
+  assert.equal(game.publicStateForPlayer(botPlayer.id).me.lastResult.dealSuccess, true);
 });
 
 test('match fill bot is not created for the digital market scenario', () => {
@@ -439,11 +439,16 @@ test('valid offer can be accepted and computes both sides benefit', () => {
 
   const buyerState = game.publicStateForPlayer(buyer.id);
   const sellerState = game.publicStateForPlayer(seller.id);
-  assert.deepEqual(buyerState.me.lastBadges.map((badge) => badge.id), ['first_deal', 'balanced_split']);
-  assert.deepEqual(sellerState.me.lastBadges.map((badge) => badge.id), ['first_deal', 'balanced_split']);
-  assert.equal(buyerState.me.badgeHistory.some((badge) => badge.id === 'valid_offer'), true);
-  assert.equal(buyerState.me.lastResult.badges.length, 2);
-  assert.equal(teacherState.players[0].badges, undefined);
+  for (const { me } of [buyerState, sellerState]) {
+    assert.equal(me.lastResult.benefit, 20);
+    assert.deepEqual(me.history, [me.lastResult]);
+    for (const key of ['badges', 'badgeHistory', 'lastBadges', 'badgeCounts']) {
+      assert.equal(Object.hasOwn(me, key), false);
+    }
+    assert.equal(Object.hasOwn(me.lastResult, 'badges'), false);
+  }
+  assert.equal(Object.hasOwn(teacherState, 'badgeSummary'), false);
+  assert.equal(Object.hasOwn(teacherState.round.result, 'badgeSummary'), false);
 });
 
 test('offer after completed round explains that the round is over', () => {
@@ -705,7 +710,7 @@ test('scenario 2 changes first mover from buyer to seller in round two', () => {
   assert.equal(new Set([firstPlayer.id, secondPlayer.id]).has(teacherState.pairs[0].firstMoverId), true);
 });
 
-test('scenario 2 awards good first offer badge to accepted proposer', () => {
+test('scenario 2 records both benefits for an accepted first offer', () => {
   const randomValues = [0, 0.99];
   const game = createBuyAndSellGame({ random: () => randomValues.shift() ?? 0.5 });
   assert.equal(game.selectScenario('scenario-2').ok, true);
@@ -721,9 +726,9 @@ test('scenario 2 awards good first offer badge to accepted proposer', () => {
   assert.equal(game.acceptOffer(seller.id).ok, true);
 
   const buyerState = game.publicStateForPlayer(buyer.id);
-  assert.deepEqual(buyerState.me.lastBadges.map((badge) => badge.id), ['first_deal', 'good_first_offer']);
-  assert.equal(buyerState.me.badgeHistory.some((badge) => badge.id === 'balanced_split'), true);
-  assert.equal(buyerState.me.badgeHistory.some((badge) => badge.id === 'valid_offer'), true);
+  assert.equal(buyerState.me.lastResult.price, 7);
+  assert.equal(buyerState.me.lastResult.benefit, 3);
+  assert.equal(buyerState.me.lastResult.partnerBenefit, 2);
 });
 
 test('scenario 3 alternates first mover role and accepts after one counter offer', () => {
@@ -774,8 +779,9 @@ test('scenario 3 alternates first mover role and accepts after one counter offer
 
   const buyerState = game.publicStateForPlayer(buyer.id);
   const sellerState = game.publicStateForPlayer(seller.id);
-  assert.equal(buyerState.me.badgeHistory.some((badge) => badge.id === 'saved_negotiation'), true);
-  assert.equal(sellerState.me.badgeHistory.some((badge) => badge.id === 'saved_negotiation'), true);
+  assert.equal(buyerState.me.lastResult.price, counterPrice);
+  assert.equal(sellerState.me.lastResult.price, counterPrice);
+  assert.equal(buyerState.me.lastResult.partnerBenefit, sellerState.me.lastResult.benefit);
 
   assert.equal(game.nextRound().ok, true);
   teacherState = game.publicStateForTeacher();
@@ -858,7 +864,7 @@ test('scenario 4 swaps roles in round three without changing partners', () => {
   }
 });
 
-test('scenario 4 awards trust badge after repeated successful pair deals', () => {
+test('scenario 4 retains both successful deals in each player’s history', () => {
   const game = createBuyAndSellGame({ random: () => 0 });
   assert.equal(game.selectScenario('scenario-4').ok, true);
   game.updateSettings({ roundsTotal: 2, buyerMax: 100, sellerMin: 60 });
@@ -872,8 +878,11 @@ test('scenario 4 awards trust badge after repeated successful pair deals', () =>
 
   const buyerState = game.publicStateForPlayer(buyer.id);
   const sellerState = game.publicStateForPlayer(seller.id);
-  assert.equal(buyerState.me.lastBadges.some((badge) => badge.id === 'trust_worked'), true);
-  assert.equal(sellerState.me.lastBadges.some((badge) => badge.id === 'trust_worked'), true);
+  for (const { me } of [buyerState, sellerState]) {
+    assert.deepEqual(me.history.map(item => item.roundNumber), [1, 2]);
+    assert.ok(me.history.every(item => item.dealSuccess));
+    assert.deepEqual(me.lastResult, me.history[1]);
+  }
 });
 
 test('bot controller seeds 10 buy/sell pairs for simulation', () => {

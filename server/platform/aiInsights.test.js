@@ -124,3 +124,38 @@ test('generateAiInsights parses structured OpenAI response', async () => {
   assert.equal(result.model, 'test-model');
   assert.equal(result.headline, 'Сделки идут, но есть спорные отказы.');
 });
+
+test('Terra gets metrics without player names and uses the short response budget', async () => {
+  let body;
+  const result = await generateAiInsights(state, {
+    apiKey: 'test-key',
+    model: 'gpt-6.1-terra',
+    fetchImpl: async (url, request) => {
+      body = JSON.parse(request.body);
+      return { ok: true, json: async () => ({ status: 'completed', output_text: '{"headline":"Разбор"}' }) };
+    }
+  });
+  assert.equal(result.source, 'openai');
+  assert.equal(body.model, 'gpt-6.1-terra');
+  assert.equal(body.store, false);
+  assert.deepEqual(body.reasoning, { effort: 'none' });
+  assert.equal(body.text.format.strict, true);
+  const input = body.input[1].content[0].text;
+  assert.doesNotMatch(input, /Buyer 1|Seller 1|buyer-1|seller-1/);
+  assert.equal(JSON.parse(input).summary.completedDeals, 1);
+});
+
+test('failed or incomplete analysis stays local without exposing provider errors', async () => {
+  for (const status of ['failed', 'incomplete']) {
+    const result = await generateAiInsights(state, {
+      apiKey: 'test-key',
+      fetchImpl: async () => ({
+        ok: status === 'incomplete',
+        json: async () => ({ status, error: { message: 'test-key' }, output_text: '{"headline":"partial"}' })
+      })
+    });
+    assert.equal(result.source, 'local');
+    assert.equal(result.status, 'fallback');
+    assert.doesNotMatch(JSON.stringify(result), /partial|test-key/);
+  }
+});

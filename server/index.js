@@ -1,8 +1,7 @@
-import {loadEnvFile} from './platform/env.js';
+import './platform/startupEnv.js';
 import {createGameServer} from './app.js';
 import {Bonjour} from 'bonjour-service';
 import {execFileSync} from 'node:child_process';
-loadEnvFile();
 const port=Number(process.env.PORT||3000);
 if(process.env.NODE_ENV==='production'&&!/^https:\/\//.test(process.env.PUBLIC_ORIGIN||''))throw new Error('PUBLIC_ORIGIN with HTTPS is required in production.');
 let buildId='development';try{buildId=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();}catch{}

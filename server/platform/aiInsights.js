@@ -1,3 +1,5 @@
+import { responseSettings, teacherModel } from './openAiModels.js';
+
 const IMPOSSIBLE_REASONS = new Set([
   'impossible',
   'below_seller_minimum',
@@ -539,7 +541,7 @@ async function requestOpenAiInsights(snapshot, { apiKey, model, timeoutMs, fetch
         Authorization: `Bearer ${apiKey}`
       },
       body: JSON.stringify({
-        model,
+        ...responseSettings(model),
         store: false,
         max_output_tokens: 700,
         input: [
@@ -565,7 +567,9 @@ async function requestOpenAiInsights(snapshot, { apiKey, model, timeoutMs, fetch
             content: [
               {
                 type: 'input_text',
-                text: JSON.stringify(snapshot)
+                // Names remain available for local results only.
+                text: JSON.stringify(snapshot, (key, value) =>
+                  ['name', 'buyerName', 'sellerName'].includes(key) ? undefined : value)
               }
             ]
           }
@@ -583,9 +587,8 @@ async function requestOpenAiInsights(snapshot, { apiKey, model, timeoutMs, fetch
     });
 
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const message = data?.error?.message || `OpenAI request failed with status ${response.status}`;
-      throw new Error(message);
+    if (!response.ok || (data.status && data.status !== 'completed')) {
+      throw new Error('OpenAI analysis unavailable');
     }
 
     return normalizeInsightPayload(parseJsonObject(extractOutputText(data)), {
@@ -602,7 +605,7 @@ async function requestOpenAiInsights(snapshot, { apiKey, model, timeoutMs, fetch
 export async function generateAiInsights(state, options = {}) {
   const snapshot = buildInsightSnapshot(state);
   const apiKey = options.apiKey ?? process.env.OPENAI_API_KEY;
-  const model = options.model || process.env.OPENAI_MODEL || 'gpt-5.4-mini';
+  const model = options.model || teacherModel();
   const timeoutMs = Number(process.env.OPENAI_TIMEOUT_MS || options.timeoutMs || 15000);
   const localInsight = buildLocalInsights(snapshot);
 
@@ -610,7 +613,7 @@ export async function generateAiInsights(state, options = {}) {
     return {
       ...localInsight,
       status: snapshot.summary.roundsPlayed ? 'not_configured' : 'no_data',
-      configHint: 'Добавьте OPENAI_API_KEY в .env, чтобы включить LLM-анализ.'
+      configHint: 'Для анализа через OpenAI задайте OPENAI_API_KEY в DecisionLab/.secrets/openai.env и перезапустите игру.'
     };
   }
 
@@ -621,12 +624,12 @@ export async function generateAiInsights(state, options = {}) {
       timeoutMs: Number.isFinite(timeoutMs) ? timeoutMs : 15000,
       fetchImpl: options.fetchImpl
     });
-  } catch (error) {
+  } catch {
     return {
       ...localInsight,
       status: 'fallback',
       model,
-      errorMessage: error.message || 'OpenAI request failed'
+      errorMessage: 'Не удалось получить анализ OpenAI. Показан локальный разбор.'
     };
   }
 }

@@ -1,3 +1,5 @@
+import { responseSettings, surveyModel } from './openAiModels.js';
+
 const MARKET_PULSE_MODERATION_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -101,7 +103,7 @@ async function requestOpenAiModeration(rawText, { field, phase, apiKey, model, t
         Authorization: `Bearer ${apiKey}`
       },
       body: JSON.stringify({
-        model,
+        ...responseSettings(model),
         store: false,
         max_output_tokens: 220,
         input: [
@@ -145,9 +147,8 @@ async function requestOpenAiModeration(rawText, { field, phase, apiKey, model, t
     });
 
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const message = data?.error?.message || `OpenAI moderation failed with status ${response.status}`;
-      throw new Error(message);
+    if (!response.ok || (data.status && data.status !== 'completed')) {
+      throw new Error('OpenAI moderation unavailable');
     }
 
     return {
@@ -171,7 +172,7 @@ export async function moderateMarketPulseText(rawValue, options = {}) {
   }
 
   const apiKey = options.apiKey ?? process.env.OPENAI_API_KEY;
-  const model = options.model || process.env.OPENAI_MODEL || 'gpt-5.4-mini';
+  const model = options.model || surveyModel();
   const timeoutMs = Number(process.env.OPENAI_SURVEY_TIMEOUT_MS || options.timeoutMs || 8000);
 
   if (!apiKey) {
@@ -193,12 +194,8 @@ export async function moderateMarketPulseText(rawValue, options = {}) {
       latencyMs: Date.now() - startedAt,
       aiUnavailable: false
     });
-  } catch (error) {
-    return fallbackNeedsReview(
-      rawText,
-      startedAt,
-      `AI недоступен: ${cleanSurveyText(error.message || 'ошибка проверки', 90)}. Ответ ждет ручной проверки.`
-    );
+  } catch {
+    return fallbackNeedsReview(rawText, startedAt);
   }
 }
 

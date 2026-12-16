@@ -1,0 +1,327 @@
+/* Shared DecisionLab type, spacing and interaction states. */
+:root {
+  --type: 'Manrope Variable', system-ui, sans-serif;
+  --paper: #f3f7f5;
+  --text: #152f29;
+  --secondary: #526962;
+  --edge: #d7e3dd;
+  --green: #086549;
+  --wash: #def4e9;
+  --shade: 0 3px 4px #14392a04, 0 12px 38px #14392a08;
+  font-family: var(--type);
+  font-variant-numeric: tabular-nums;
+}
+body :is(.teacher-workspace, .onboarding, .tw-reload-dialog, .access-card-dialog, .tablet-identity-button) { font-family:var(--type) }
+body { line-height:1.45; }
+button, summary, select { touch-action:manipulation }
+:focus-visible { outline:3px solid #287bd2; outline-offset:3px }
+:is(h1,h2,h3) { letter-spacing:-.035em; line-height:1.16; font-weight:800 }
+svg.lucide { flex:none; stroke-width:2 }
+.playerPage, .teacherPage { color:var(--text); background:var(--paper); color-scheme:light; }
+.playerPage {
+  --color-action:var(--green); --color-action-text:white;
+  --color-positive-text:#086548; --color-positive-soft:#dcf7e8;
+  --color-negative-text:#ac2b2c; --color-negative-soft:#fbe9e6;
+  --color-role-buyer:#3975ce; --color-role-seller:#dc842b;
+  --color-role-buyer-soft:#e4efff; --color-role-seller-soft:#fff0d6;
+  --color-role-buyer-text:#174b94; --color-role-seller-text:#87440f;
+  --widget-width:136px;
+}
+.playerPage .onboarding:not([data-theme=dark]) {
+  --ob-background:var(--paper); --ob-ink:var(--text); --ob-accent:var(--green);
+  --ob-border:var(--edge); --ob-muted:var(--secondary); --ob-soft:#eef4f1;
+}
+.playerPage .onboarding { padding:72px 4vw 18px; }
+.playerPage .onboarding-theme { right:var(--widget-width); top:10px; font-size:14px }
+.playerPage .tablet-identity-button { top:10px; left:14px; font-weight:650; font-size:14px }
+.playerPage .onboarding-layout { gap:16px 5%; max-width:1100px }
+.playerPage .onboarding-brand { align-self:center; color:var(--ob-ink); }
+.playerPage .onboarding-mark { height:32px; width:32px; margin:0 0 8px; }
+.playerPage .onboarding-brand h1 { font-weight:800; letter-spacing:.09em; font-size:15px; }
+.playerPage .onboarding-brand::before { content:''; width:100%; height:clamp(128px,29vh,286px); background:center/contain no-repeat url(./market.svg); order:2; margin-top:10px; }
+.playerPage .onboarding-brand::after { content:'Купи-продай'; order:3; font-size:clamp(28px,3.8vw,52px); font-weight:800; letter-spacing:-.045em; }
+.playerPage :is(.onboarding-tagline,.onboarding-qr-symbol,.onboarding-qr-title) { display:none }
+.playerPage .onboarding-card { border:1px solid var(--ob-border); border-radius:24px; padding:24px 32px; background:var(--ob-surface); box-shadow:var(--shade); }
+.playerPage .onboarding h2 { font-weight:800; letter-spacing:-.025em; margin:16px auto 10px; font-size:26px }
+.playerPage .onboarding-lead { max-width:420px; margin:0 auto 10px; font-size:15px }
+.playerPage .onboarding-tabs { display:flex; background:var(--ob-soft); border-radius:12px; padding:4px; margin:0 }
+.playerPage .onboarding-tabs button { flex:1; border:0; border-radius:9px; font-weight:700; font-size:15px; min-height:46px; }
+.playerPage .onboarding-tabs button[aria-pressed=true] { background:var(--ob-surface); box-shadow:0 1px 5px #1a47341c; color:var(--ob-accent) }
+.playerPage .onboarding-qr-login { margin:0; gap:6px; }
+.playerPage .onboarding :is(.onboarding-primary,.onboarding-secondary,.onboarding-manual-toggle) { min-height:48px; margin-top:10px; font-size:16px; font-weight:750; border-radius:12px }
+.playerPage .onboarding .onboarding-manual-toggle { display:block; margin:6px auto 0; color:var(--ob-accent); padding:6px; }
+.playerPage .onboarding .onboarding-hint { font-size:13px; line-height:1.35; }
+.playerPage .onboarding-footer { align-self:start }
+@media (min-width:900px) and (orientation:landscape) {
+  .playerPage .onboarding-layout { grid-template-columns: minmax(0, .8fr) minmax(0,1.22fr); grid-template-rows:1fr auto }
+}
+@media (max-width:899px), (orientation:portrait) {
+  .playerPage .onboarding-layout { max-width:590px }
+  .playerPage .onboarding-brand { flex-direction:row; justify-content:center; gap:12px }
+  .playerPage .onboarding-brand::before { width:92px; height:72px; margin:0 }
+  .playerPage .onboarding-brand :is(h1,svg) { display:none }
+}
+@media (max-height:700px) {
+  .playerPage .onboarding { padding-block:62px 10px }
+  .playerPage .onboarding-card { padding:14px 22px }
+  .playerPage .onboarding-qr-login > .onboarding-hint:last-of-type { margin:0 }
+  .playerPage .onboarding h2 { font-size:23px; margin:10px auto 6px }
+  .playerPage .onboarding .onboarding-footnote { margin:6px 0 0 }
+}
+.playerDesk { --bar:72px; }
+.playerBar, .deskBrand, .deskProfile, .deskTimer, .connected, .tradePrompt, .roleLabel, .responseRow, .playerDesk button,
+.exchangeRole, .boardStats, .limit b, .secret, .partnerLimit, .tradePause, .quote {
+  display:flex; align-items:center; gap:10px;
+}
+.playerBar {
+  position:sticky; top:0; z-index:10;
+  height:var(--bar); padding:0 var(--widget-width) 0 clamp(16px,4vw,70px);
+  border-bottom:1px solid var(--edge); background:white; gap:clamp(14px,3vw,52px);
+  font-size:17px; font-weight:680; white-space:nowrap; color:var(--secondary)
+}
+.deskBrand { color:var(--text); font-size:20px; letter-spacing:-.04em }
+.deskBrand svg,.stageMark svg { width:38px; height:38px; padding:7px; color:white; background:var(--green); border-radius:12px }
+.deskProfile { margin-left:auto; min-width:48px; padding:8px 12px; background:transparent; color:var(--green); font-size:16px; border:1px solid var(--edge); border-radius:14px }
+.deskProfile span { text-overflow:ellipsis; overflow:hidden; }
+.deskTimer { color:var(--text); font-size:22px; letter-spacing:-.02em; }
+.playerBar [data-tone="warning"] { color:#b46000 }
+.playerBar [data-tone="urgent"] { color:#be342b }
+.playerBar [data-tone="paused"] { color:var(--secondary) }
+.timeTrack {
+  position:absolute; inset:100% 0 auto; height:8px;
+  background:#d6e3de; color:var(--green); pointer-events:none;
+}
+.timeTrack>div { height:100%; background:currentColor; transform-origin:left }
+@media (prefers-reduced-motion:no-preference) {
+  .timeTrack:not([data-tone="paused"])>div { transition:transform 250ms linear }
+}
+.playerDesk .shell {
+  min-height:calc(100dvh - var(--bar)); height:auto; overflow:visible; flex-wrap:wrap;
+  padding:clamp(14px,3vh,36px) clamp(14px,4vw,72px); align-content:center; gap:16px;
+}
+.playerDesk .panel,.playerDesk .confirmDialog,.welcome,.tradeDesk,.exchangeDesk {
+  background:white; color:var(--text); border-radius:26px; border:1px solid var(--edge); box-shadow:var(--shade)
+}
+.playerDesk button { justify-content:center; font-weight:750; min-height:48px; border-radius:12px }
+.playerDesk button:not(:disabled):active { transform:translateY(1px); filter:brightness(.92) }
+.playerDesk :is(.muted,label) { color:var(--secondary) }
+.playerDesk .error { color:#9e2929; background:#fff0ed; font-size:16px; margin:0; padding:12px; border-radius:12px; line-height:1.35 }
+.playerDesk .eyebrow { color:var(--green); font-size:14px; text-transform:none; letter-spacing:0 }
+.playerDesk .confirmDialog { padding:28px; margin:auto; width:min(440px,92vw); }
+.playerDesk .confirmDialog::backdrop { background:#102f29a6 }
+.playerDesk .confirmDialog p { margin:16px 0 24px; font-size:17px }
+.playerDesk .confirmActions { display:grid; grid-template-columns:1fr 1fr; gap:12px }
+.playerDesk .confirmActions button { padding:12px }
+.playerDesk :is(.ghost,.alternative) { background:#ebf3ee; color:var(--green); border:1px solid #b2d0c1 }
+.playerDesk .danger { background:#b33535; color:white }
+.playerDesk :is(.primary,.success,.sendPrice) { color:white; background:var(--green) }
+.playerDesk input:not([type=range]) { background:white; border:1px solid #b4cbc0; color:var(--text); }
+.welcome,.tradeDesk,.exchangeDesk { width:min(100%,1080px); display:grid; grid-template-columns:minmax(0, .86fr) minmax(0,1.35fr); }
+.welcome { padding:clamp(26px,4vw,72px); gap:5%; align-items:center; }
+.welcome img { width:100% }
+.welcome h1 { font-size:clamp(36px,5vw,62px); margin:16px 0; }
+.welcome p,.tradeAction p,.terms p,.exchangeDesk p { margin:0; font-size:clamp(16px,1.7vw,21px); color:var(--secondary); line-height:1.5 }
+.connected { color:var(--green); font-weight:760; font-size:18px }
+.welcomeFacts { display:flex; gap:28px; margin-top:24px; padding-top:18px; border-top:1px solid var(--edge) }
+.welcomeFacts span,.partner { color:var(--secondary); display:grid; gap:3px; font-size:15px }
+.welcomeFacts b,.partner strong { color:var(--text); font-size:19px; overflow-wrap:anywhere; }
+.tradeDesk,.exchangeDesk { --role:#195592; --tint:#e7f2ff; --other:#ea9a3e; --space:clamp(22px,3vw,46px) }
+:is(.tradeDesk,.exchangeDesk).seller { --role:#90430b; --tint:#fff1dc; --other:#538ad9 }
+.terms,.tradeAction,.exchangeForm,.exchangeBoard { display:flex; flex-direction:column; min-width:0; gap:clamp(14px,2.4vh,24px); padding:var(--space); justify-content:center; }
+.terms { background:var(--tint); border-radius:26px 0 0 26px; color:var(--role); justify-content:flex-start; }
+.roleLabel { gap:12px }
+.terms h1,.exchangeRole h1 { font-size:clamp(24px,2.7vw,36px); margin:0 }
+.terms p,.partner span { color:var(--role) }
+.limit { margin:6px 0 0; font-weight:660; }
+.limit b { font-size:clamp(40px,5vw,68px); font-weight:800; letter-spacing:-.05em; line-height:1.18 }
+.limit svg,.quote svg { width:32px; height:32px; }
+.partnerLimit { justify-content:space-between; padding-top:12px; border-top:1px solid #16544b25; }
+.partnerLimit b { font-size:22px }
+.partner { margin-top:auto; padding-top:14px; border-top:1px solid #16544b25; }
+.tradeDesk .pairMemory { background:#ffffff90; color:var(--role); padding:10px; display:grid; grid-template-columns:1fr auto; gap:5px; border:0; border-radius:12px }
+.tradeDesk .pairMemory :is(span,strong,p) { color:inherit; font-size:14px; letter-spacing:0; text-transform:none; margin:0 }
+.pairMemory p { grid-column:1/-1 }
+.tradeAction { text-align:center; min-height:min(65vh,490px) }
+.tradePrompt { justify-content:center; flex-wrap:wrap }
+.tradeAction .tradePrompt h2,.exchangeForm .sendPrice+h2 { color:var(--secondary); font-size:18px; font-weight:700; text-align:center }
+.playerDesk .priceError { min-height:87px; display:grid; place-items:center }
+.exchangeForm .priceError { min-height:66px }
+.tradeAction h2,.exchangeDesk h2 { font-size:clamp(23px,2.5vw,32px); margin:0 }
+.tradeAction .quiet { color:var(--green); background:var(--wash); padding:8px 12px; font-size:15px }
+.statusIcon { margin:0 auto; width:52px; height:52px; color:var(--green); stroke-width:1.6 }
+.amountPicker { display:flex; align-items:center; justify-content:center; gap:12px; margin-inline:auto; max-width:390px }
+.playerDesk .amountPicker input { text-align:center; width:50%; min-width:0; border:0; border-radius:14px; padding:0; font-weight:800; font-size:clamp(44px,6.6vw,82px); line-height:1.18; letter-spacing:-.04em }
+.amountPicker button { width:56px; height:56px; padding:0; background:#edf5f1; color:var(--green); border:1px solid #dae8e0; }
+.picker input[type=range] { appearance:none; width:100%; display:block; height:48px; border:0; margin:4px 0 0; border-radius:0; background:linear-gradient(to right,var(--green) var(--fill),#dfe9e4 var(--fill)) center/100% 8px no-repeat; cursor:pointer }
+.picker input[type=range]:focus-visible { outline-offset:-3px; border-radius:12px }
+.picker input::-webkit-slider-thumb { appearance:none; width:32px; height:32px; background:var(--green); border:4px solid white; box-shadow:0 1px 6px #0f443c66; border-radius:50% }
+.pickerLabels { display:flex; justify-content:space-between; color:var(--secondary); font-weight:700; margin-top:-4px; }
+.profitSplit { display:flex; gap:14px; align-items:center; background:#f4f7f6; padding:14px 18px; border-radius:16px; justify-content:space-between }
+.profitSplit>div:not(.splitTrack) { display:flex; flex-direction:column; text-align:left }
+.profitSplit>div:last-child:not(:first-child) { text-align:right }
+.profitSplit span,.profitSplit small { color:var(--secondary); font-weight:600; font-size:15px }
+.profitSplit strong { color:var(--role); font-size:30px; letter-spacing:-.04em; line-height:1.25 }
+.profitSplit>div:last-child:not(:first-child) strong { color:var(--text) }
+.splitTrack { flex:1; background:var(--other); border-radius:10px; overflow:hidden }
+.splitTrack i { display:block; height:12px; background:var(--role); }
+.quote { justify-content:center; font-size:clamp(48px,7vw,96px); line-height:1.1; font-weight:800; letter-spacing:-.04em }
+.responseRow button { flex:1; }
+.playerDesk :is(.sendPrice,.alternative,.decline) { min-height:58px; font-size:clamp(17px,1.9vw,22px); border-radius:15px; }
+.playerDesk .decline { color:#a02b2d; background:#fff0ee; }
+.tradePause { position:fixed; inset:var(--bar) 0 0; background:#f2f7f5ef; z-index:12; justify-content:center; flex-direction:column; font-size:18px; }
+.tradePause strong { font-size:42px }
+.exchangeDesk { grid-template-columns:1fr 1fr; }
+.exchangeRole { justify-content:space-between; flex-wrap:wrap; color:var(--role); }
+.exchangeForm,.exchangeBoard { justify-content:flex-start; gap:14px }
+.exchangeForm h2 { font-size:19px }
+.exchangeForm .profitSplit>div { width:100%; flex-direction:row; align-items:center; justify-content:space-between }
+.exchangeBoard { border-left:1px solid var(--edge); }
+.exchangeBoard h2 { font-size:23px }
+.exchangeBoard .marketOfferList { overflow:auto; max-height:45dvh; display:flex; flex-direction:column; }
+.exchangeBoard .marketOfferCard,.exchangeBoard .emptyMarketBoard { background:var(--paper); border:1px solid var(--edge); flex-shrink:0; border-radius:14px; color:var(--text); padding:12px }
+.exchangeBoard :is(.marketOfferCard,.emptyMarketBoard) :is(strong,span,small,p) { color:inherit }
+.exchangeBoard .marketOfferCard div { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; min-width:0 }
+.exchangeBoard .marketOfferCard small { width:100%; overflow-wrap:anywhere; font-size:15px }
+.exchangeBoard .marketOfferCard button { min-height:48px; padding:8px 12px }
+.boardStats { display:grid; grid-template-columns:1fr 1fr; margin-top:auto; font-size:14px; color:var(--secondary); border-top:1px solid var(--edge); padding-top:12px }
+.boardStats b { color:var(--text) }
+/* Surveys and the receipt for a completed deal */
+.playerDesk :is(.surveyChip,.productOptionCard).selected { background:var(--wash); color:var(--green); border-color:var(--green); box-shadow:inset 0 0 0 1px var(--green) }
+.playerDesk :is(.pulsePlayerPanel,.resultPanel) { max-height:none; height:auto; overflow:visible; padding:clamp(16px,2.4vh,30px) }
+.playerDesk .pulseQuestionBlock { overflow:visible; background:white; padding:0; border:none }
+.playerDesk .pulsePlayerPanel { grid-template-rows:auto auto auto }
+.playerDesk .productTextBadge { margin:0; display:flex; align-items:center; gap:10px; padding:6px; flex-wrap:wrap }
+.playerDesk .productTextBadge span { display:none }
+.playerDesk .productTextBadge strong { font-size:16px }
+.playerDesk .productBadgeImage { width:46px; height:46px }
+.playerDesk .resultProfit { color:var(--green); font-size:clamp(32px,4vw,56px); }
+.playerDesk .resultTransferScene { background:var(--paper); min-height:72px; border-radius:18px }
+.playerDesk .transferNode { min-width:110px; color:var(--text); }
+.playerDesk .resultPanel>h1 { margin:0; font-size:24px }
+.playerDesk .resultPanel>.eyebrow { display:none }
+.playerDesk .resultFooterText { font-size:16px; }
+.playerDesk .productOptionCard { display:flex; flex-direction:column; gap:5px; }
+.playerDesk .pulsePlayerFooter button { min-height:52px; }
+@media (max-height:700px) {
+  .playerDesk { --bar:60px }
+  .playerDesk .shell { padding:12px 3vw }
+  .terms,.tradeAction,.exchangeForm,.exchangeBoard { padding:22px; gap:12px }
+  .tradeAction { min-height:410px }
+  .limit b { font-size:42px }
+  .playerDesk .picker input:not([type=range]) { font-size:54px }
+  .playerDesk .resultPanel,.playerDesk .resultFeedback { gap:10px; }
+  .playerDesk .productOptionCard img { max-height:74px }
+}
+@media (max-width:760px) {
+  .deskBrand b { display:none }
+  .playerBar { gap:12px; font-size:15px; padding-left:12px }
+  .deskTimer { font-size:18px }
+  .welcome,.tradeDesk,.exchangeDesk { grid-template-columns:minmax(0,1fr); gap:0 }
+  .welcome img { max-height:220px; margin-bottom:18px }
+  .terms { display:grid; grid-template-columns:1fr auto; gap:8px; align-items:center; padding:18px; border-radius:26px 26px 0 0 }
+  .terms>p { grid-column:1; font-size:15px }
+  .terms .limit { grid-column:2; grid-row:1/3; margin:0; }
+  .terms .limit b { font-size:34px }
+  .terms :is(.partner,.partnerLimit,.secret) { display:flex; flex-wrap:wrap; gap:6px; font-size:14px; padding:0; border:none; margin:0; justify-content:start; }
+  .terms :is(.partner strong,.partnerLimit b) { font-size:15px }
+  .terms :is(.pairMemory,.productTextBadge) { grid-column:1/-1 }
+  .tradeAction { min-height:320px; padding:20px; }
+  .exchangeBoard { border-left:0; border-top:1px solid var(--edge) }
+}
+@media (max-width:540px) {
+  .playerPage .onboarding-theme { top:58px; right:12px }
+  .playerPage .onboarding { padding-top:106px }
+  .playerPage .onboarding-card { padding:14px }
+  .playerPage .onboarding { padding-inline:10px }
+  .playerPage .onboarding-theme,.playerPage .tablet-identity-button { font-size:12px; padding:6px }
+  .playerPage .tablet-identity-button { left:6px }
+  .playerBar { gap:8px; padding-left:10px }
+  .deskBrand,.deskProfile span,.deskTimer svg { display:none }
+  .deskRound { font-size:14px }
+  .terms,.tradeAction,.exchangeForm,.exchangeBoard { padding:14px; gap:10px }
+  .terms .roleLabel svg,.terms>p { display:none }
+  .terms .limit { font-size:13px }
+  .terms h1 { font-size:21px }
+  .terms .partner { grid-column:1/-1 }
+  .playerDesk .shell { padding:10px }
+  .profitSplit { gap:8px; padding:12px }
+  .profitSplit span,.profitSplit small { font-size:13px }
+  .profitSplit strong { font-size:24px }
+  .playerDesk .transferNode { min-width:0; font-size:12px }
+}
+@media (max-height:550px) and (min-width:761px) {
+  .playerDesk { --bar:54px }
+  .tradeAction { min-height:0 }
+  .terms,.tradeAction,.exchangeForm,.exchangeBoard { padding:15px; gap:8px }
+  .profitSplit { padding:8px 14px }
+  .playerDesk .sendPrice { min-height:48px; }
+  .playerDesk .picker input:not([type=range]) { font-size:40px }
+}
+/* Projection */
+.stageView {
+  display:flex; flex-direction:column; justify-content:space-evenly; gap:4vh; padding:5vh 7vw; min-height:100dvh;
+  background:#103d33; color:white; font-variant-numeric:tabular-nums;
+}
+.stageWelcome { display:grid; align-items:center; grid-template-columns:1.3fr 1fr; gap:2vw; }
+.stageWelcome img { width:100%; max-height:46vh }
+.stageMark { display:flex; align-items:center; gap:16px; font-size:clamp(24px,2.5vw,52px); font-weight:680; color:#c0ead7; }
+.stageMark svg { width:1.7em; height:1.7em; padding:.3em; background:#b9f1d5; color:#113c32 }
+.stageView h1 { font-size:clamp(46px,6.6vw,146px); line-height:1.1; letter-spacing:-.05em; margin:3vh 0 }
+.stageWelcome p { font-size:clamp(24px,2.35vw,54px); max-width:27em; margin:0; color:#def4eb }
+.stageNumbers { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:2vw; border-top:1px solid #ffffff50; padding-top:4vh }
+.stageNumbers .stat { display:grid; gap:12px; background:transparent; padding:0; }
+.stageNumbers .stat span { text-transform:none; font-size:clamp(22px,2vw,52px); color:#c0ead7; font-weight:630; }
+.stageNumbers .stat strong { font-size:clamp(52px,6vw,152px); line-height:1; color:white; letter-spacing:-.04em }
+.bigTime { font-size:min(19vw,34vh); line-height:1.08; letter-spacing:-.05em; color:#ffdc81; }
+.projectorPage .dashboardScreen { background:#103d33; --color-action:#96f3c9; --color-action-text:#103d33; --color-positive-text:#b7f4d0; }
+.projectorPage .dashboardScreen :is(.dashboardBlock,.dashboardKpi,.winnerPanel,.dashboardMetric,.dashboardQrCard) { border-radius:20px }
+.projectorPage .dashboardScreen .eyebrow { color:#b9f1d5; letter-spacing:.06em; font-weight:700 }
+
+
+.playerPage .onboarding label { color:var(--ob-ink); font-size:14px; margin-top:0 }
+.playerPage .onboarding-suggestions button { font-size:13px; font-weight:680; }
+.playerDesk :is(.surveyChip,.productOptionCard,.productTextBadge,.statusPills span) {
+  color:var(--text); background:var(--paper); border:1px solid var(--edge); border-radius:14px
+}
+.playerDesk :is(.pulseTextLabel,.productOptionCard,.productTextBadge,.pulsePlayerFooter) :is(span,strong,small,p) { color:inherit }
+.playerDesk .pulseStepBadge { color:var(--green); background:var(--wash); }
+.playerDesk .pulseQuestionBlock h2 { font-size:20px; font-weight:700; line-height:1.35 }
+.playerDesk .pulseQuestionBlock .muted { font-weight:550; }
+.playerDesk .pulsePlayerFooter { padding-top:10px; border-top:1px solid var(--edge); }
+.playerDesk .pulsePlayerFooter p { color:var(--secondary); font-weight:550 }
+.playerDesk .pulsePlayerFooter button:disabled { opacity:1; color:#526961; background:#e4ede8; border-color:transparent }
+.playerDesk .productPriceBlock .picker { margin:auto; width:min(580px,100%); }
+.playerDesk .productPriceBlock .picker input:not([type=range]) { font-size:40px }
+.playerDesk .receipt { grid-template-columns:minmax(0, .72fr) minmax(0,1.28fr); gap:18px; align-items:stretch; }
+.receiptSummary { background:var(--wash); color:var(--green); border-radius:18px; display:grid; align-content:center; text-align:center; gap:10px; padding:24px; }
+.receiptSummary.missed { background:#fff1dc; color:#864114 }
+.receiptSummary>span { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:center; font-size:18px; font-weight:740 }
+.playerDesk .receiptSummary strong { margin:auto; background:none; padding:0; font-size:clamp(48px,6.6vw,80px); letter-spacing:-.04em; line-height:1.1 }
+.receiptSummary p,.receiptDetails p { font-size:18px; margin:0 }
+.receiptDetails { display:grid; align-content:center; align-self:center; gap:6px; min-width:0 }
+.calculation { display:flex; align-items:baseline; justify-content:space-between; padding:5px 8px; font-size:17px }
+.calculation b { font-size:20px }
+.playerDesk .receipt .resultTransferScene { grid-area:auto; gap:4px; background:white; grid-template-columns:auto minmax(0,1fr) auto; }
+.playerDesk .receipt .transferNode { min-width:0; padding:6px 12px; font-size:15px; font-weight:700; min-height:48px; }
+.playerDesk .receipt .transferLane { min-height:86px; background:white; border:0 }
+.playerDesk .tradeCardMini { background:var(--text); font-size:19px; min-width:44px; padding:6px 10px }
+.playerDesk .coinToken { width:20px; height:20px; top:51px; box-shadow:none }
+.playerDesk .coinTwo { top:47px }
+.playerDesk .coinThree { top:43px }
+.playerDesk .productToken { width:26px; height:22px; top:15px; box-shadow:none }
+.playerDesk .productToken::before { left:4px; right:4px }
+.playerDesk .receipt .resultFooterText { font-weight:560; text-align:center }
+@media (max-width:760px) {
+  .playerDesk .receipt { grid-template-columns:minmax(0,1fr); gap:10px }
+  .playerDesk .receipt .transferNode { padding:5px; font-size:12px }
+  .playerDesk .pulsePlayerHeader,.playerDesk .pulsePlayerFooter { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+}
+@media (min-width:761px) and (max-width:900px) {
+  .playerDesk .pulsePlayerHeader,.playerDesk .pulsePlayerFooter { display:flex; align-items:center }
+  .playerDesk .receipt .transferNode { padding:5px; font-size:13px }
+  .playerDesk .receipt { gap:10px }
+}
+.projectorPage .richDashboard { background:transparent; padding:0; }
+.projectorPage .richDashboard :is(.dashboardBlock,.dashboardKpi,.winnerPanel) { background:#174d41; border:1px solid #407263 }
+.projectorPage .dashboardScreen .dashboardHero h1 { font-size:clamp(40px,4vw,86px) }
+.projectorPage .richDashboard :is(.dashboardKpi span,.dashboardKpi small,.dashboardSubline) { text-transform:none; font-size:clamp(16px,1.35vw,30px); color:#c1dfd7; font-weight:600 }
