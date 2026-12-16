@@ -11,6 +11,16 @@ export function attachBuyAndSellGame(io, platform) {
   const engine=createBuyAndSellGame();
   const adapter=createBuyAndSellTracking({buildId:platform.buildId});
   const students=new Map(), teachers=new Set(), dashboards=new Set();
+  // PlayerGate connects here even before sign-in. A tab is not a player or a registered device.
+  const screens=io.of('/tablets');
+  function publishScreens() {
+    if(closed)return;
+    for(const id of teachers)io.to(id).emit('state',stateFor('teacher'));
+  }
+  screens.on('connection',socket=>{
+    publishScreens();
+    socket.once('disconnect',publishScreens);
+  });
   let recording=null,bots,closed=false,latestInsights=null,pendingInsights=null;
   const game=new Proxy(engine,{get(target,key){
     const fn=target[key];if(typeof fn!=='function') return fn;
@@ -19,7 +29,7 @@ export function attachBuyAndSellGame(io, platform) {
   }});
   const coordinator=createCoordinator({engine,adapter,store:platform.tracking,onState:publish});
   function stateFor(kind,actor) {
-    const state=kind==='teacher'?{...game.publicStateForTeacher(),bots:bots?.publicState()}:kind==='dashboard'?game.publicStateForDashboard():game.publicStateForPlayer(actor);
+    const state=kind==='teacher'?{...game.publicStateForTeacher(),bots:bots?.publicState(),playerScreenCount:screens.sockets.size}:kind==='dashboard'?game.publicStateForDashboard():game.publicStateForPlayer(actor);
     return {...state,tracking:{...coordinator.status(),context:adapter.context(actor)}};
   }
   function publish() {

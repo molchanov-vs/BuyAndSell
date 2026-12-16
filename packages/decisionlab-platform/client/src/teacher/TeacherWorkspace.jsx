@@ -159,7 +159,7 @@ function ParticipantDirectory({ onUnauthorized }) {
   </section>;
 }
 
-export default function TeacherWorkspace({ children, onUnauthorized, onLogout }) {
+export default function TeacherWorkspace({ children, onUnauthorized, onLogout, playerScreenCount }) {
   const [tab, setTab] = useState('game');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -190,7 +190,7 @@ export default function TeacherWorkspace({ children, onUnauthorized, onLogout })
     {error && <p className="tw-error tw-global-error" role="alert">{error}</p>}
     <div hidden={tab !== 'game'}>{children}</div>
     {tab === 'participants' && <ParticipantDirectory onUnauthorized={unauthorized} />}
-    {tab === 'tablets' && <TabletsPanel onUnauthorized={unauthorized} />}
+    {tab === 'tablets' && <TabletsPanel onUnauthorized={unauthorized} playerScreenCount={playerScreenCount} />}
     {tab === 'tracking' && <TrackingArchive onUnauthorized={unauthorized} />}
   </div>;
 }

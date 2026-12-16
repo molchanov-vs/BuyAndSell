@@ -12,7 +12,7 @@ export function PlayerGate({socket,children}) {
   useEffect(()=>attachTabletReload(io('/tablets',{autoConnect:false})),[]);
   return <><TabletIdentity confirmed={confirmed}/><ParticipantGate socket={socket} onConfirmedChange={setConfirmed}>{children}</ParticipantGate></>;
 }
-export function TeacherGate({socket,children}) {
+export function TeacherGate({socket,children,playerScreenCount}) {
   const [authenticated,setAuthenticated]=useState(null),[password,setPassword]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const unauthorized=useCallback(()=>{socket.disconnect();setAuthenticated(false);},[socket]);
   useEffect(()=>{teacherRequest('/session').then(s=>setAuthenticated(s.authenticated)).catch(e=>{setError(e.message);setAuthenticated(false);});},[]);
@@ -27,11 +27,11 @@ export function TeacherGate({socket,children}) {
     <label htmlFor="teacher-password">Пароль</label><input id="teacher-password" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/>
     <button className="onboarding-primary" disabled={busy}>{busy?'Подождите…':'Открыть панель'}</button>{error&&<p role="alert">{error}</p>}
   </form></section></main>;
-  return <TeacherWorkspace onUnauthorized={unauthorized} onLogout={unauthorized}>{children}</TeacherWorkspace>;
+  return <TeacherWorkspace onUnauthorized={unauthorized} onLogout={unauthorized} playerScreenCount={playerScreenCount}>{children}</TeacherWorkspace>;
 }
 export function TrackingNotice({state,socket,teacher=false}) {
   if(!state?.tracking?.paused)return null;
-  return <div role="alert" style={{position:'fixed',inset:0,zIndex:20000,background:'#07111fe8',display:'grid',placeContent:'center',padding:32,color:'#fff',textAlign:'center'}}>
+  return <div role="alert" style={{position:'fixed',inset:0,zIndex:20000,background:teacher?'#f3f7f5f5':'#07111fe8',display:'grid',placeContent:'center',padding:32,color:teacher?'#203b33':'#fff',textAlign:'center'}}>
     <h2>Игра на паузе</h2><p>{teacher?'Не удалось сохранить действие.':'Ведущий скоро продолжит.'}</p>
     {teacher&&(state.tracking.restartRequired?<p>Потеряна блокировка хранилища. Перезапустите сервер.</p>:<button onClick={()=>socket.emit('teacher_retry_tracking')}>Повторить сохранение</button>)}
   </div>;

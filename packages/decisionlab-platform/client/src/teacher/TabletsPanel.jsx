@@ -10,7 +10,7 @@ function Battery({ battery, stale }) {
     {battery.level}% {battery.charging && <span title="Подключён к зарядке">⚡</span>}</span>
     <small>{stale ? 'Последние данные · ' : battery.charging ? 'Заряжается · ' : ''}{time(battery.updatedAt)}</small></>;
 }
-export default function TabletsPanel({ onUnauthorized }) {
+export default function TabletsPanel({ onUnauthorized, playerScreenCount }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [key, setKey] = useState(null);
@@ -56,7 +56,9 @@ export default function TabletsPanel({ onUnauthorized }) {
       <p>Номера с наклеек, участники и состояние устройств</p></div>
       <button type="button" onClick={() => setRefresh(v => v + 1)}>Обновить</button>
     </header>
-    <div className="tp-summary"><div><strong>{error ? '—' : `${online} / ${tablets.length}`}</strong><span>на связи с игрой</span></div>
+    <div className="tp-summary">
+      {playerScreenCount != null && <div><strong>{playerScreenCount}</strong><span>экранов на связи, включая вход без номера</span></div>}
+      <div><strong>{error ? '—' : `${online} / ${tablets.length}`}</strong><span>номерных планшетов на связи</span></div>
       <div><strong>{error ? '—' : tablets.filter(t => t.online && t.participant).length}</strong><span>подтвердили профиль</span></div>
       <div className={low && !error ? 'tp-low' : ''}><strong>{error ? '—' : low}</strong><span>заряд 20% и ниже</span></div></div>
     {error && <p className="tw-error" role="alert">{error} Показаны последние данные; текущее состояние неизвестно.</p>}
@@ -71,7 +73,7 @@ export default function TabletsPanel({ onUnauthorized }) {
           <small>Последний сигнал: {time(tablet.lastSeen)}</small></td>
         <td><button type="button" onClick={() => showKey(tablet.number)} disabled={busy}>Подключить FreeKiosk</button></td>
       </tr>)}</tbody></table>
-      {!tablets.length && <div className="tw-empty"><h2>{result ? 'Добавьте первый планшет' : error ? 'Нет данных о планшетах' : 'Загружаем планшеты…'}</h2>
+      {!tablets.length && <div className="tw-empty"><h2>{result ? 'Нет планшетов с настроенным номером' : error ? 'Нет данных о планшетах' : 'Загружаем планшеты…'}</h2>
         <p>На экране входа участника нажмите «Настроить планшет», введите номер с наклейки и пароль ведущего.</p></div>}
     </div>
     {key && <aside className="tp-key" aria-label={`Настройка FreeKiosk на планшете ${key.number}`}>

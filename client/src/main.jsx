@@ -3,10 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { io } from 'socket.io-client';
 import './styles.css';
 import { PlayerGate, TeacherGate, TrackingNotice, installGameCommands } from '@decisionlab/platform/client';
+import './teacher.css';
 
-const socket = io({ autoConnect: false });
+// Keep the pre-login tablet connection independent of authenticated handshakes.
+const socket = io({ autoConnect: false, forceNew: true });
 const currentPath = window.location.pathname;
 const isTeacher = currentPath === '/teacher';
+if (isTeacher) document.body.classList.add('teacherPage');
 const isDashboard = currentPath === '/dashboard';
 installGameCommands(socket, { teacher: isTeacher });
 // Retire unverified legacy browser identities and stored teacher credentials.
@@ -669,7 +672,12 @@ function cleanIntegerDraft(value) {
 function App() {
   const { state, error, setError } = useSocketState();
   if (isDashboard) return <><TrackingNotice state={state} socket={socket}/><DashboardApp state={state} /></>;
-  if (isTeacher) return <TeacherGate socket={socket}><TrackingNotice state={state} socket={socket} teacher/><TeacherApp state={state} error={error} setError={setError}/></TeacherGate>;
+  if (isTeacher) return (
+    <TeacherGate socket={socket} playerScreenCount={state?.playerScreenCount}>
+      <TrackingNotice state={state} socket={socket} teacher />
+      <TeacherApp state={state} error={error} setError={setError} />
+    </TeacherGate>
+  );
   return <PlayerGate socket={socket}>{({participant,onOpenProfile})=><><TrackingNotice state={state} socket={socket}/><button className="platform-profile-button" onClick={onOpenProfile}>Профиль</button><PlayerApp state={state} error={error} setError={setError} participant={participant} onOpenProfile={onOpenProfile}/></>}</PlayerGate>;
 }
 
@@ -1980,19 +1988,79 @@ function PlayerResult({ state }) {
   );
 }
 
+function TeacherClock({ state }) {
+  const now = useNow();
+  return <strong>{state.isPaused ? 'Пауза' : formatTimeLeft(state, now)}</strong>;
+}
+
+function ScreenControls({ view }) {
+  return (
+    <div className="screenControls">
+      <a className="screenLink" href="/dashboard" target="_blank" rel="noopener noreferrer" title="Открыть в новой вкладке">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <rect x="2" y="3" width="20" height="14" rx="2" /><path d="M12 17v4M7 21h10"/>
+        </svg>
+        Общий экран <span aria-hidden="true">↗</span>
+      </a>
+      <div className="segmented" role="group" aria-label="Что показывать на общем экране">
+        {[['join','Лобби'], ['wifi','Wi-Fi'], ['summary','Итоги']].map(([id,label]) => (
+          <button key={id} aria-pressed={view === id}
+            onClick={() => socket.emit('teacher_dashboard_view', { view: id })}>{label}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function LobbyRoster({ state }) {
+  const online = state.players.filter(player => player.connected && !player.isBot).length;
+  return (
+    <section className="panel lobbyRoster">
+      <div className="sectionHeader">
+        <h2>{state.phase === 'lobby' ? 'Лобби' : 'Игроки и роли'}</h2>
+        <div className="screenCounts" role="status">
+          {state.playerScreenCount != null && <span title="Каждая открытая вкладка игрока, включая экран входа">Экранов на связи <b>{state.playerScreenCount}</b></span>}
+          <span>Игроков на связи <b>{online}</b></span>
+        </div>
+      </div>
+      {state.phase === 'lobby' && state.playerScreenCount > online && (
+        <p className="muted">Никнеймы появятся после подтверждения профилей на планшетах.</p>
+      )}
+      {state.players.length > 0 && <PlayerRoster players={state.players} />}
+    </section>
+  );
+}
+
+function TeacherConfirmation({ action, onClose }) {
+  const ref = React.useRef(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog ref={ref} className="confirmDialog" aria-labelledby="confirm-title" onCancel={onClose}>
+      <h2 id="confirm-title">{action.title}</h2>
+      <p className="muted">{action.message}</p>
+      <div className="confirmActions">
+        <button className="ghost" onClick={onClose}>Отмена</button>
+        <button className={action.danger ? 'danger' : 'primary'} onClick={() => {
+          onClose();
+          socket.emit(action.event, action.payload);
+        }}>{action.label}</button>
+      </div>
+    </dialog>
+  );
+}
+
 function TeacherApp({ state, error, setError }) {
-  const [info, setInfo] = useState(null);
   const [settings, setSettings] = useState(null);
   const [settingsDraft, setSettingsDraft] = useState(null);
   const [editingSetting, setEditingSetting] = useState(null);
-  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState(null);
   const [aiInsights, setAiInsights] = useState(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [teacherTab, setTeacherTab] = useState('game');
-
-  useEffect(() => {
-    fetch('/api/info').then((response) => response.json()).then(setInfo).catch(() => {});
-  }, []);
 
   useEffect(() => {
     if (state?.settings) {
@@ -2060,13 +2128,17 @@ function TeacherApp({ state, error, setError }) {
     }
   }
 
-  function confirmReset() {
-    setResetConfirmOpen(false);
-    socket.emit('teacher_reset');
+  const stage = JSON.stringify([state?.sessionId, state?.activeScenarioId, state?.phase, state?.roundNumber,
+    state?.productPulse?.activeStep, state?.marketPulse?.activePhase, state?.marketPulse?.activeStep,
+    state?.players?.map(p => p.id), state?.settings]);
+  useEffect(() => { setConfirmation(null); }, [stage, teacherTab]);
+  function ask(event, payload, title, message, label, danger = false) {
+    setConfirmation({ event, payload, title, message, label, danger, stage });
   }
 
-  if (!state || !settings || !settingsDraft) return <LoadingScreen />;
+  if (!state || !settings || !settingsDraft) return <p className="teacherScreen">Загружаем игру…</p>;
 
+  const finalRound = state.roundNumber >= settings.roundsTotal;
   const progress = state.progress || {};
   const controls = state.settingsControls || {};
   const roundsTotalOptions = controls.roundsTotalOptions || [1, 2];
@@ -2074,78 +2146,137 @@ function TeacherApp({ state, error, setError }) {
   const buyerMaxRange = controls.buyerMaxRange || { min: 1, max: 100 };
   const sellerMinRange = controls.sellerMinRange || { min: 0, max: 99 };
   const scenarios = state.scenarios || [];
-  const canStart = state.phase === 'lobby' && state.playerCount >= 2;
+  const collecting = Boolean(state.productPulse?.activeStep || state.marketPulse?.activeStep);
+  const projectingSurvey = collecting || state.productPulse?.dashboardView || state.marketPulse?.dashboardFocus;
+  const screenView = state.dashboardView === 'summary' && projectingSurvey ? 'survey' : state.dashboardView;
+  const canStart = state.phase === 'lobby' && state.playerCount >= 2 && !collecting;
   const canFinish = state.phase === 'decision';
-  const canNext = state.phase === 'result';
+  const canNext = state.phase === 'result' && !collecting;
   const canSelectScenario = state.phase === 'lobby' || state.phase === 'game_over';
   const bots = state.bots || null;
   const isMarketScenario = Boolean(state.scenario?.market);
 
+  const settingsPanel = (
+    <section className="panel">
+      <p className="eyebrow">Настройки сценария</p>
+      <label>
+        Раунды
+        <select disabled={state.phase === 'decision'} value={settings.roundsTotal} onChange={(event) => updateSetting('roundsTotal', event.target.value)}>
+          {roundsTotalOptions.map((option) => (
+            <option key={option} value={option}>{option}</option>
+          ))}
+        </select>
+      </label>
+      {isMarketScenario ? (
+        <p className="muted scenarioNote">Значения Buyer и Seller берутся из сценарной сетки Digital Market.</p>
+      ) : (
+        <>
+          <label>
+            {state.scenario?.openData === false ? 'Максимальная цена' : 'Buyer максимум'}
+            <input
+              disabled={state.phase === 'decision'}
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              value={settingsDraft.buyerMax}
+              onFocus={() => setEditingSetting('buyerMax')}
+              onChange={(event) => updateNumberDraft('buyerMax', event.target.value)}
+              onBlur={() => commitNumberSetting('buyerMax')}
+              onKeyDown={(event) => commitNumberOnEnter(event, 'buyerMax')}
+            />
+          </label>
+          <label>
+            {state.scenario?.openData === false ? 'Минимальная цена' : 'Seller минимум'}
+            <input
+              disabled={state.phase === 'decision'}
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              value={settingsDraft.sellerMin}
+              onFocus={() => setEditingSetting('sellerMin')}
+              onChange={(event) => updateNumberDraft('sellerMin', event.target.value)}
+              onBlur={() => commitNumberSetting('sellerMin')}
+              onKeyDown={(event) => commitNumberOnEnter(event, 'sellerMin')}
+            />
+          </label>
+        </>
+      )}
+      <label>
+        Таймер
+        <select disabled={state.phase === 'decision'} value={settings.dealSeconds} onChange={(event) => updateSetting('dealSeconds', event.target.value)}>
+          {dealSecondsOptions.map((option) => (
+            <option key={option} value={option}>{formatSecondsOption(option)}</option>
+          ))}
+        </select>
+      </label>
+    </section>
+  );
+
   return (
     <main className="teacherScreen">
-      <section className="teacherHeader">
+      <header className="teacherHeader">
         <div>
-          <p className="eyebrow gameTitle">Buy & Sell</p>
-          <h1>{state.scenario?.title || 'Buy & Sell'}</h1>
+          <p className="eyebrow gameTitle">Купи-продай · Сценарий {state.scenario.order}</p>
+          <h1>{state.scenario.title.replace(/^.*?\. /, '')}</h1>
         </div>
         <div className="teacherState">
           <span>{phaseLabel(state.phase)}</span>
-          <strong>{progress.completedPairs || 0}/{progress.totalPairs || 0} сделок</strong>
+          {state.roundNumber > 0 && <span>Раунд {state.roundNumber} из {settings.roundsTotal}</span>}
+          {state.phase === 'decision' && <TeacherClock state={state} />}
         </div>
-      </section>
+      </header>
 
-      <nav className="teacherTabs" aria-label="Разделы панели ведущего">
-        <button className={teacherTab === 'game' ? 'active' : ''} onClick={() => setTeacherTab('game')}>Игра</button>
-        <button className={teacherTab === 'surveys' ? 'active' : ''} onClick={() => setTeacherTab('surveys')}>Опросы</button>
-      </nav>
+      <div className="teacherToolbar">
+        <nav className="teacherTabs" aria-label="Разделы панели ведущего">
+          <button aria-pressed={teacherTab === 'game'} onClick={() => setTeacherTab('game')}>Игра</button>
+          <button aria-pressed={teacherTab === 'surveys'} onClick={() => setTeacherTab('surveys')}>Опросы</button>
+        </nav>
+        <ScreenControls view={screenView} />
+      </div>
 
       {teacherTab === 'game' ? (
       <section className="teacherGrid">
         <div className="teacherMain">
           <section className="panel teacherStats">
-            <Stat label="Игроки" value={state.playerCount} />
-            <Stat label="Подключены" value={state.connectedCount} />
-            <Stat label={isMarketScenario ? 'Потенциал сделок' : 'Пары'} value={progress.totalPairs || Math.floor(state.playerCount / 2)} />
-            <Stat label="Средняя цена" value={progress.averagePrice ?? '-'} />
+            <Stat label="Игроки" value={state.humanPlayerCount} />
+            <Stat label="Боты" value={state.botCount} />
+            {state.phase === 'lobby'
+              ? <Stat label={isMarketScenario ? 'Возможные сделки' : 'Пары'} value={Math.floor(state.playerCount / 2)} />
+              : <Stat label="Сделки" value={`${progress.completedPairs}/${progress.totalPairs}`} />}
+            <Stat label="Средняя цена" value={progress.averagePrice ?? '—'} />
           </section>
 
-          <AnalyticsPanel history={state.history} settings={settings} />
+          {state.phase === 'lobby' && <LobbyRoster state={state} />}
+          {state.phase !== 'lobby' && <>
+            <section className="panel">
+              <h2>{isMarketScenario ? 'Заявки и сделки' : 'Сделки по парам'}</h2>
+              {isMarketScenario ? <MarketTable market={state.market} /> : <PairTable pairs={state.pairs} />}
+            </section>
+            <AnalyticsPanel history={state.history} settings={settings} />
+            <LobbyRoster state={state} />
+          </>}
+          {state.phase === 'lobby' && <div className="lobbySetup">
+            <BotControlPanel ask={ask} bots={bots} phase={state.phase} />
 
-          <section className="panel">
-            <div className="sectionHeader">
-              <div>
-                <p className="eyebrow">{isMarketScenario ? 'Общий рынок' : 'Пары'}</p>
-                <h2>{isMarketScenario ? 'Заявки и сделки' : 'Buyer / Seller'}</h2>
-              </div>
-            </div>
-            {isMarketScenario ? <MarketTable market={state.market} /> : <PairTable pairs={state.pairs} />}
-          </section>
-
-          <section className="panel">
-            <div className="sectionHeader">
-              <div>
-                <p className="eyebrow">Игроки</p>
-                <h2>Лобби и роли</h2>
-              </div>
-            </div>
-            <PlayerRoster players={state.players} />
-          </section>
+            {settingsPanel}
+          </div>}
         </div>
 
         <aside className="teacherSide">
           <section className="panel">
             <p className="eyebrow">Управление</p>
             <div className="actionGrid">
-              <button className="primary" disabled={!canStart} onClick={() => socket.emit('teacher_start')}>Старт</button>
+              <button className="primary" disabled={!canStart} onClick={() => ask('teacher_start', {}, 'Начать игру?', 'Участники получат роли, начнётся первый раунд и включится таймер.', 'Начать')}>Старт</button>
               <button className={state.isPaused ? 'warning active' : 'warning'} disabled={!canFinish} onClick={() => socket.emit('teacher_set_pause', { paused: !state.isPaused })}>
                 {state.isPaused ? 'Продолжить' : 'Пауза'}
               </button>
-              <button className="ghost" disabled={!canFinish} onClick={() => socket.emit('teacher_finish_round')}>Завершить раунд</button>
-              <button className="primary" disabled={!canNext} onClick={() => socket.emit('teacher_next_round')}>
+              <button className="ghost" disabled={!canFinish} onClick={() => ask('teacher_finish_round', {}, 'Завершить раунд?', 'Торги прекратятся. Незакрытые предложения останутся без сделки.', 'Завершить', true)}>Завершить раунд</button>
+              <button className="primary" disabled={!canNext} onClick={() => ask('teacher_next_round', {}, finalRound ? 'Завершить игру?' : 'Следующий раунд?', finalRound ? 'Участники увидят финальные результаты.' : 'Участники получат новые условия и запустится таймер.', finalRound ? 'Завершить' : 'Начать раунд')}>
                 {state.roundNumber >= settings.roundsTotal ? 'Финал' : 'Следующий раунд'}
               </button>
-              <button className="danger wide" onClick={() => setResetConfirmOpen(true)}>Сброс</button>
+              <button className="danger wide" onClick={() => ask('teacher_reset', {}, 'Сбросить игру?', 'Начнётся новое занятие. Сохранённые результаты останутся в архиве.', 'Да, сбросить', true)}>Сброс</button>
             </div>
+            {collecting && <p className="muted scenarioNote">Сначала закройте текущий шаг во вкладке «Опросы».</p>}
             {error && <p className="error">{error}</p>}
           </section>
 
@@ -2156,7 +2287,7 @@ function TeacherApp({ state, error, setError }) {
               <select
                 disabled={!canSelectScenario}
                 value={state.activeScenarioId}
-                onChange={(event) => socket.emit('teacher_scenario', { scenarioId: event.target.value })}
+                onChange={(event) => ask('teacher_scenario', { scenarioId: event.target.value }, 'Сменить сценарий?', 'Откроется лобби со стандартными настройками сценария «' + event.target.selectedOptions[0].text + '».', 'Сменить')}
               >
                 {scenarios.map((scenario) => (
                   <option key={scenario.id} value={scenario.id}>{scenarioMenuLabel(scenario)}</option>
@@ -2172,114 +2303,31 @@ function TeacherApp({ state, error, setError }) {
             </p>
           </section>
 
-          <BotControlPanel bots={bots} phase={state.phase} />
-
-          <AiBriefPanel
-            insights={aiInsights}
-            loading={aiLoading}
-            historyCount={(state.history || []).length}
-            onGenerate={requestAiInsights}
-          />
-
-          <section className="panel">
-            <p className="eyebrow">Настройки сценария</p>
-            <label>
-              Раунды
-              <select disabled={state.phase === 'decision'} value={settings.roundsTotal} onChange={(event) => updateSetting('roundsTotal', event.target.value)}>
-                {roundsTotalOptions.map((option) => (
-                  <option key={option} value={option}>{option}</option>
-                ))}
-              </select>
-            </label>
-            {isMarketScenario ? (
-              <p className="muted scenarioNote">Значения Buyer и Seller берутся из сценарной сетки Digital Market.</p>
-            ) : (
-              <>
-                <label>
-                  {state.scenario?.openData === false ? 'Максимальная цена' : 'Buyer максимум'}
-                  <input
-                    disabled={state.phase === 'decision'}
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    value={settingsDraft.buyerMax}
-                    onFocus={() => setEditingSetting('buyerMax')}
-                    onChange={(event) => updateNumberDraft('buyerMax', event.target.value)}
-                    onBlur={() => commitNumberSetting('buyerMax')}
-                    onKeyDown={(event) => commitNumberOnEnter(event, 'buyerMax')}
-                  />
-                </label>
-                <label>
-                  {state.scenario?.openData === false ? 'Минимальная цена' : 'Seller минимум'}
-                  <input
-                    disabled={state.phase === 'decision'}
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    value={settingsDraft.sellerMin}
-                    onFocus={() => setEditingSetting('sellerMin')}
-                    onChange={(event) => updateNumberDraft('sellerMin', event.target.value)}
-                    onBlur={() => commitNumberSetting('sellerMin')}
-                    onKeyDown={(event) => commitNumberOnEnter(event, 'sellerMin')}
-                  />
-                </label>
-              </>
-            )}
-            <label>
-              Таймер
-              <select disabled={state.phase === 'decision'} value={settings.dealSeconds} onChange={(event) => updateSetting('dealSeconds', event.target.value)}>
-                {dealSecondsOptions.map((option) => (
-                  <option key={option} value={option}>{formatSecondsOption(option)}</option>
-                ))}
-              </select>
-            </label>
-          </section>
-
-          <section className="panel">
-            <p className="eyebrow">Dashboard</p>
-            <div className="segmented">
-              <button className={state.dashboardView === 'join' ? 'active' : ''} onClick={() => socket.emit('teacher_dashboard_view', { view: 'join' })}>Лобби</button>
-              <button className={state.dashboardView === 'wifi' ? 'active' : ''} onClick={() => socket.emit('teacher_dashboard_view', { view: 'wifi' })}>Wi-Fi</button>
-              <button className={state.dashboardView === 'summary' ? 'active' : ''} onClick={() => socket.emit('teacher_dashboard_view', { view: 'summary' })}>Итоги</button>
-            </div>
-            {info && (
-              <div className="joinInfo">
-                <span>Адрес</span>
-                <strong>{info.joinUrl}</strong>
-              </div>
-            )}
-          </section>
-
+          {state.phase !== 'lobby' && <>
+            <BotControlPanel ask={ask} bots={bots} phase={state.phase} />
+            <AiBriefPanel
+              insights={aiInsights}
+              loading={aiLoading}
+              historyCount={(state.history || []).length}
+              onGenerate={requestAiInsights}
+            />
+            {settingsPanel}
+          </>}
         </aside>
       </section>
       ) : (
       <section className="teacherSurveyGrid">
         <div className="teacherSurveyMain">
-          <ProductPulseTeacherPanel pulse={state.productPulse} phase={state.phase} historyCount={(state.history || []).length} />
-          <MarketPulseTeacherPanel pulse={state.marketPulse} phase={state.phase} historyCount={(state.history || []).length} />
+          <ProductPulseTeacherPanel ask={ask} pulse={state.productPulse} phase={state.phase} historyCount={(state.history || []).length} />
+          <MarketPulseTeacherPanel ask={ask} pulse={state.marketPulse} phase={state.phase} historyCount={(state.history || []).length} />
         </div>
 
         <aside className="teacherSide">
           <section className="panel teacherStats surveyStats">
-            <Stat label="Игроки" value={state.playerCount} />
-            <Stat label="Подключены" value={state.connectedCount} />
+            <Stat label="Игроки" value={state.humanPlayerCount} />
+            <Stat label="На связи" value={state.players.filter(p => p.connected && !p.isBot).length} />
             <Stat label="Фаза" value={phaseLabel(state.phase)} />
-            <Stat label="Dashboard" value={state.dashboardView === 'summary' ? 'Итоги' : state.dashboardView === 'wifi' ? 'Wi-Fi' : 'Лобби'} />
-          </section>
-
-          <section className="panel">
-            <p className="eyebrow">Dashboard</p>
-            <div className="segmented">
-              <button className={state.dashboardView === 'join' ? 'active' : ''} onClick={() => socket.emit('teacher_dashboard_view', { view: 'join' })}>Лобби</button>
-              <button className={state.dashboardView === 'wifi' ? 'active' : ''} onClick={() => socket.emit('teacher_dashboard_view', { view: 'wifi' })}>Wi-Fi</button>
-              <button className={state.dashboardView === 'summary' ? 'active' : ''} onClick={() => socket.emit('teacher_dashboard_view', { view: 'summary' })}>Итоги</button>
-            </div>
-            {info && (
-              <div className="joinInfo">
-                <span>Адрес</span>
-                <strong>{info.joinUrl}</strong>
-              </div>
-            )}
+            <Stat label="Общий экран" value={{ summary: 'Итоги', wifi: 'Wi-Fi', join: 'Лобби', survey: 'Опрос' }[screenView]} />
           </section>
 
           <section className="panel">
@@ -2294,19 +2342,8 @@ function TeacherApp({ state, error, setError }) {
         </aside>
       </section>
       )}
-      {resetConfirmOpen && (
-        <div className="confirmOverlay" role="presentation" onClick={() => setResetConfirmOpen(false)}>
-          <section className="confirmDialog" role="dialog" aria-modal="true" aria-labelledby="resetConfirmTitle" onClick={(event) => event.stopPropagation()}>
-            <p className="eyebrow">Подтверждение</p>
-            <h2 id="resetConfirmTitle">Сбросить игру?</h2>
-            <p className="muted">Начнётся новое занятие. Сохранённые результаты останутся в архиве.</p>
-            <div className="confirmActions">
-              <button className="ghost" onClick={() => setResetConfirmOpen(false)}>Отмена</button>
-              <button className="danger" onClick={confirmReset}>Да, сбросить</button>
-            </div>
-          </section>
-        </div>
-      )}
+      {confirmation?.stage === stage &&
+        <TeacherConfirmation action={confirmation} onClose={() => setConfirmation(null)} />}
     </main>
   );
 }
@@ -2372,7 +2409,7 @@ function AiBriefList({ title, items = [], subdued = false }) {
   );
 }
 
-function ProductPulseTeacherPanel({ pulse, phase, historyCount }) {
+function ProductPulseTeacherPanel({ ask, pulse, phase, historyCount }) {
   if (!pulse?.enabled && !pulse?.selectedProduct) {
     return (
       <section className="panel productTeacherPanel">
@@ -2411,16 +2448,16 @@ function ProductPulseTeacherPanel({ pulse, phase, historyCount }) {
           <h2>Выбор товара и цены</h2>
         </div>
         <div className="pulseHeaderActions">
-          <button className={activeStep === PRODUCT_PULSE_PRODUCT_VOTE ? 'warning active' : 'ghost'} disabled={!canStartVote} onClick={() => socket.emit('teacher_product_vote_start')}>
+          <button className={activeStep === PRODUCT_PULSE_PRODUCT_VOTE ? 'warning active' : 'ghost'} disabled={!canStartVote} onClick={() => ask('teacher_product_vote_start', {}, 'Начать голосование?', 'На экранах игроков появится выбор товара.', 'Начать')}>
             Голосование
           </button>
-          <button className={activeStep === PRODUCT_PULSE_SELLER_PRICE ? 'warning active' : 'ghost'} disabled={!canStartSeller} onClick={() => socket.emit('teacher_product_price_start', { step: PRODUCT_PULSE_SELLER_PRICE })}>
+          <button className={activeStep === PRODUCT_PULSE_SELLER_PRICE ? 'warning active' : 'ghost'} disabled={!canStartSeller} onClick={() => ask('teacher_product_price_start', { step: PRODUCT_PULSE_SELLER_PRICE }, 'Запросить цену продавца?', 'На экранах игроков откроется вопрос о цене.', 'Открыть')}>
             Цена продавца
           </button>
-          <button className={activeStep === PRODUCT_PULSE_BUYER_PRICE ? 'warning active' : 'ghost'} disabled={!canStartBuyer} onClick={() => socket.emit('teacher_product_price_start', { step: PRODUCT_PULSE_BUYER_PRICE })}>
+          <button className={activeStep === PRODUCT_PULSE_BUYER_PRICE ? 'warning active' : 'ghost'} disabled={!canStartBuyer} onClick={() => ask('teacher_product_price_start', { step: PRODUCT_PULSE_BUYER_PRICE }, 'Запросить цену покупателя?', 'На экранах игроков откроется вопрос о цене.', 'Открыть')}>
             Цена покупателя
           </button>
-          <button className="ghost" disabled={!activeStep} onClick={() => socket.emit('teacher_product_pulse_close')}>
+          <button className="ghost" disabled={!activeStep} onClick={() => ask('teacher_product_pulse_close', {}, 'Закрыть опрос?', 'Новые ответы больше не будут приниматься.', 'Закрыть опрос')}>
             Закрыть шаг
           </button>
         </div>
@@ -2436,7 +2473,7 @@ function ProductPulseTeacherPanel({ pulse, phase, historyCount }) {
       {activeStep && (
         <div className="pulseActiveNotice">
           <strong>Открыт шаг: {productPulseStepTitle(activeStep)}</strong>
-          <span>Ученики видят текущий вопрос. Dashboard не показывает текущие варианты до закрытия шага.</span>
+          <span>Ученики видят текущий вопрос. Общий экран не показывает текущие варианты до закрытия шага.</span>
         </div>
       )}
 
@@ -2445,7 +2482,7 @@ function ProductPulseTeacherPanel({ pulse, phase, historyCount }) {
           <strong>Есть равенство голосов</strong>
           <div>
             {leaders.map((product) => (
-              <button key={product.id} className="warning productTieBreakButton" onClick={() => socket.emit('teacher_product_select', { productId: product.id })}>
+              <button key={product.id} className="warning productTieBreakButton" onClick={() => ask('teacher_product_select', { productId: product.id }, 'Утвердить товар?', 'Для занятия будет выбран товар «' + product.label + '».', 'Выбрать')}>
                 <ProductImage product={product} className="productTinyImage" />
                 <span>Выбрать: {product.label}</span>
               </button>
@@ -2530,7 +2567,7 @@ function ProductPriceSnapshot({ pulse, historyCount }) {
   );
 }
 
-function MarketPulseTeacherPanel({ pulse, phase, historyCount }) {
+function MarketPulseTeacherPanel({ ask, pulse, phase, historyCount }) {
   if (!pulse?.enabled && !pulse?.hasAnyResponses) {
     return (
       <section className="panel pulseTeacherPanel">
@@ -2561,7 +2598,7 @@ function MarketPulseTeacherPanel({ pulse, phase, historyCount }) {
   const canStartPostEmotion = canStartPost && !activeStep && postLocked[MARKET_PULSE_ASSOCIATION] && !postLocked[MARKET_PULSE_EMOTION];
 
   function startPulse(surveyPhase, pollStep) {
-    socket.emit('teacher_market_pulse_start', { surveyPhase, pollStep });
+    ask('teacher_market_pulse_start', { surveyPhase, pollStep }, 'Начать мини-опрос?', marketPulseDisplayTitle(surveyPhase, pollStep) + '. Вопрос появится у всех игроков.', 'Начать');
   }
 
   function isFocused(surveyPhase, pollStep) {
@@ -2604,7 +2641,7 @@ function MarketPulseTeacherPanel({ pulse, phase, historyCount }) {
           >
             После: чувства
           </button>
-          <button className="ghost" disabled={!activeStep} onClick={() => socket.emit('teacher_market_pulse_close')}>
+          <button className="ghost" disabled={!activeStep} onClick={() => ask('teacher_market_pulse_close', {}, 'Закрыть опрос?', 'Новые ответы больше не будут приниматься.', 'Закрыть опрос')}>
             Закрыть мини-опрос
           </button>
         </div>
@@ -2637,12 +2674,12 @@ function MarketPulseTeacherPanel({ pulse, phase, historyCount }) {
       {activeStep ? (
         <div className="pulseActiveNotice">
           <strong>Открыт мини-опрос: {marketPulseStepName(activeStep)}</strong>
-          <span>Ученики видят только свои варианты. Dashboard не показывает текущие выборы до закрытия мини-опроса.</span>
+          <span>Ученики видят только свои варианты. Общий экран не показывает текущие выборы до закрытия мини-опроса.</span>
         </div>
       ) : activePhase ? (
         <div className="pulseActiveNotice">
           <strong>Ассоциации зафиксированы</strong>
-          <span>Нажмите на закрытый блок ниже, чтобы вывести его на dashboard, или запустите мини-опрос про чувства.</span>
+          <span>Нажмите на закрытый блок ниже, чтобы вывести его на общий экран, или запустите мини-опрос про чувства.</span>
         </div>
       ) : null}
 
@@ -2720,7 +2757,7 @@ function MarketPulseDistribution({ title, items = [], surveyPhase, pollStep, can
         <p className="muted">Ответов пока нет.</p>
       )}
       <small className="pulseDistributionAction">
-        {active ? 'На dashboard' : canShow ? 'Показать на dashboard' : 'Доступно после закрытия'}
+        {active ? 'На общем экране' : canShow ? 'Показать на общем экране' : 'Доступно после закрытия'}
       </small>
     </button>
   );
@@ -2831,7 +2868,7 @@ function MarketPulseCustomReview({ response, field, title, custom }) {
   );
 }
 
-function BotControlPanel({ bots, phase }) {
+function BotControlPanel({ ask, bots, phase }) {
   const [pairs, setPairs] = useState(bots?.targetPairs || 10);
 
   useEffect(() => {
@@ -2854,38 +2891,38 @@ function BotControlPanel({ bots, phase }) {
       <div className="sectionHeader">
         <div>
           <p className="eyebrow">Боты</p>
-          <h2>{hasMatchFill ? `${matchFillBotName} добавлен` : `${bots.botPairs}/${normalizedPairs} пар`}</h2>
+          <h2>Тренировка с ботами</h2>
         </div>
       </div>
 
       {hasMatchFill && (
         <div className="botNotice">
           <strong>{matchFillBotName} добавлен</strong>
-          <p>Живых игроков нечетное количество, поэтому система автоматически добавила бота для пары.</p>
+          <p>Бот составит пару игроку и будет отвечать автоматически.</p>
         </div>
       )}
 
       <div className="botMetrics">
-        <Stat label="Боты" value={bots.botCount} />
+        <Stat label="Всего ботов" value={bots.botCount} />
         <Stat label="Авто-боты" value={bots.matchFillBotCount || 0} />
         <Stat label="Тестовые" value={bots.testBotCount || 0} />
         <Stat label="Ходы" value={bots.pendingActions || 0} />
       </div>
 
       <label>
-        Пары для теста/демо
+        Пары для тренировки
         <select disabled={!canEditBots} value={normalizedPairs} onChange={(event) => setPairs(Number(event.target.value))}>
           {pairOptions.map((option) => (
-            <option key={option} value={option}>{option} пар</option>
+            <option key={option} value={option}>{option} {option === 1 ? 'пара' : option < 5 ? 'пары' : 'пар'}</option>
           ))}
         </select>
       </label>
 
       <div className="actionGrid botActions">
-        <button className="primary" disabled={!canEditBots} onClick={() => socket.emit('teacher_bots_add', { pairs: normalizedPairs })}>
+        <button className="primary" disabled={!canEditBots} onClick={() => ask('teacher_bots_add', { pairs: normalizedPairs }, 'Добавить ботов?', 'В лобби будет до ' + normalizedPairs * 2 + ' тестовых ботов. Они начнут торговать автоматически.', 'Добавить')}>
           Добавить {normalizedPairs * 2}
         </button>
-        <button className="ghost" disabled={!canEditBots || !hasBots} onClick={() => socket.emit('teacher_bots_clear')}>
+        <button className="ghost" disabled={!canEditBots || !bots.testBotCount} onClick={() => ask('teacher_bots_clear', {}, 'Убрать ботов?', 'Тестовые боты покинут лобби.', 'Убрать', true)}>
           Убрать
         </button>
         <button
@@ -3104,7 +3141,7 @@ function PairTable({ pairs = [] }) {
   }
 
   return (
-    <div className="tableWrap">
+    <div className="tableWrap pairsTable">
       <table>
         <thead>
           <tr>
@@ -3246,13 +3283,14 @@ function PlayerRoster({ players = [] }) {
           className={[
             'rosterItem',
             player.connected ? '' : 'disconnected',
+            player.role,
             player.isBot ? 'bot' : ''
           ].filter(Boolean).join(' ')}
         >
           <strong>{playerDisplayName(player)}</strong>
           <span>
-            {player.isBot ? 'Бот · ' : ''}
-            {roleLabel(player.role)}
+            {!player.connected ? 'Нет связи · ' : player.isBot && player.role ? 'Бот · ' : ''}
+            {player.isBot && !player.role ? 'Бот' : roleLabel(player.role)}
             {player.marketValue != null ? ` · ${player.marketValue}` : ''}
             {player.botRemovalPending ? ' · уйдет после раунда' : ''}
           </span>
@@ -3806,13 +3844,13 @@ function DashboardApp({ state }) {
 
   if (
     state?.dashboardView === 'summary'
-    && (state.productPulse?.activeStep || state.productPulse?.dashboardView)
+    && (state.productPulse?.activeStep || (state.productPulse?.dashboardView && !state.marketPulse?.activeStep))
     && ['lobby', 'result', 'game_over'].includes(state.phase)
   ) {
     return <ProductPulseDashboard pulse={state.productPulse} />;
   }
 
-  if (state?.dashboardView === 'summary' && (state.marketPulse?.activePhase || state.marketPulse?.hasAnyResponses) && ['lobby', 'result', 'game_over'].includes(state.phase)) {
+  if (state?.dashboardView === 'summary' && (state.marketPulse?.activeStep || state.marketPulse?.dashboardFocus) && ['lobby', 'result', 'game_over'].includes(state.phase)) {
     return <MarketPulseDashboard pulse={state.marketPulse} />;
   }
 
@@ -3823,7 +3861,7 @@ function DashboardApp({ state }) {
           <div>
             <p className="eyebrow gameTitle">Buy & Sell</p>
             <h1>Ожидаем старт</h1>
-            <p className="dashboardLead">Игроки подключаются автоматически через игровую сеть.</p>
+            <p className="dashboardLead">Подтвердите профиль на планшете, чтобы войти в игру.</p>
           </div>
           <div className="dashboardLobbyStats">
             <div>

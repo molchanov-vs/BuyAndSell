@@ -77,6 +77,31 @@ test('normalizes editable scenario settings config', () => {
   assert.deepEqual(config.options.dealSeconds, [45, 60]);
 });
 
+test('projector switches between surveys and returns to round results without losing answers', () => {
+  const game = createBuyAndSellGame();
+  const human = game.addOrReconnectPlayer({ name: 'Тест' }).player;
+  game.startProductVote();
+  game.closeProductPulseStep();
+  assert.ok(game.publicStateForDashboard().productPulse.dashboardView);
+  const surveyPhase = MARKET_PULSE_PHASES.PRE_GAME;
+  const pollStep = MARKET_PULSE_STEPS.ASSOCIATION;
+  assert.equal(game.startMarketPulse(surveyPhase, pollStep).ok, true);
+  assert.equal(game.publicStateForDashboard().productPulse.dashboardView, null);
+  game.submitMarketPulseResponse(human.id, { surveyPhase, pollStep, associationSelectedIds: ['prices'] });
+  game.closeMarketPulse();
+  game.updateMarketPulseDashboardFocus({ surveyPhase, pollStep });
+  assert.ok(game.publicStateForDashboard().marketPulse.dashboardFocus);
+  assert.equal(game.start().ok, true);
+  game.finishRound('teacher');
+  assert.equal(game.publicStateForDashboard().marketPulse.dashboardFocus, null);
+  game.updateProductPulseDashboardView(PRODUCT_PULSE_DASHBOARD_VIEWS.PRODUCT_VOTE);
+  game.updateDashboardView('summary');
+  const result = game.publicStateForDashboard();
+  assert.equal(result.productPulse.dashboardView, null);
+  assert.equal(result.marketPulse.hasAnyResponses, true);
+  assert.equal(result.history.length, 1);
+});
+
 test('market pulse stores selected answers and keeps pending custom text off dashboard', () => {
   const game = createBuyAndSellGame({ now: () => 1_000 });
   const player = game.addOrReconnectPlayer({ name: 'Аня' }).player;

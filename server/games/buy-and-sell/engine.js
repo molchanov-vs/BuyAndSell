@@ -2270,6 +2270,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
 
   function updateSelectedProduct(productId, method = 'facilitator_choice') {
     if (!PRODUCT_PULSE_PRODUCT_IDS.has(productId)) return { error: 'Неизвестный продукт.' };
+    state.marketPulse.dashboardFocus = null;
     state.productPulse.selectedProductId = productId;
     state.productPulse.selectedProductLabel = PRODUCT_PULSE_PRODUCT_LABELS.get(productId);
     state.productPulse.tiebreakRequired = false;
@@ -2298,6 +2299,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     }
 
     state.productPulse.activeStep = step;
+    state.marketPulse.dashboardFocus = null;
     state.productPulse.startedAt = now();
     state.productPulse.dashboardView = null;
     state.dashboardView = DASHBOARD_VIEWS.SUMMARY;
@@ -2407,6 +2409,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     if (view === PRODUCT_PULSE_DASHBOARD_VIEWS.PRICE_COMPARISON && !state.productPulse.lockedSteps[PRODUCT_PULSE_STEPS.BUYER_PRICE]) {
       return { error: 'Сначала закройте оба ценовых вопроса.' };
     }
+    state.marketPulse.dashboardFocus = null;
     state.productPulse.dashboardView = view;
     state.dashboardView = DASHBOARD_VIEWS.SUMMARY;
     return { ok: true, dashboardView: view };
@@ -2452,6 +2455,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     }
 
     state.marketPulse.activePhase = phase;
+    state.productPulse.dashboardView = null;
     state.marketPulse.activeStep = step;
     state.marketPulse.startedAt = now();
     state.marketPulse.dashboardFocus = null;
@@ -2512,6 +2516,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       return { error: 'Этот блок можно показать после закрытия мини-опроса.' };
     }
 
+    state.productPulse.dashboardView = null;
     state.marketPulse.dashboardFocus = {
       surveyPhase,
       pollStep,
@@ -2855,6 +2860,10 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
 
   function updateDashboardView(view) {
     if (!Object.values(DASHBOARD_VIEWS).includes(view)) return state.dashboardView;
+    if (view === DASHBOARD_VIEWS.SUMMARY) {
+      state.productPulse.dashboardView = null;
+      state.marketPulse.dashboardFocus = null;
+    }
     state.dashboardView = view;
     return state.dashboardView;
   }
@@ -2893,7 +2902,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       state.marketPulse.activeStep = null;
       state.marketPulse.startedAt = null;
     }
-    state.dashboardView = DASHBOARD_VIEWS.SUMMARY;
+    updateDashboardView(DASHBOARD_VIEWS.SUMMARY);
     state.timerEndsAt = now() + state.settings.dealSeconds * 1000;
     state.isPaused = false;
     state.pausedRemainingMs = null;
@@ -3290,9 +3299,9 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
 
   function nextRound() {
     if (state.phase !== PHASES.RESULT) return { error: 'Сначала завершите текущий раунд.' };
+    updateDashboardView(DASHBOARD_VIEWS.SUMMARY);
     if (state.roundNumber >= state.settings.roundsTotal) {
       state.phase = PHASES.GAME_OVER;
-      state.dashboardView = DASHBOARD_VIEWS.SUMMARY;
       syncMatchFillBot('scenario_finished');
       return { ok: true, gameOver: true };
     }

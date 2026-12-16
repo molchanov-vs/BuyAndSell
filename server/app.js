@@ -26,7 +26,10 @@ export async function createGameServer(options={}) {
   app.get('/api/info',(req,res)=>{
     const port=server.address()?.port||3000,localIp=getLocalIp(),mdnsHost=process.env.MDNS_HOST||'mindlab.local';
     const ip=`http://${localIp}:${port}`,mdns=`http://${mdnsHost}:${port}`;
-    res.json({name:'Купи-Продай',port,host:req.headers.host,localIp,mdnsHost,
+    // Installed FreeKiosk data: pages probe this public endpoint without credentials.
+    // Their legacy readiness marker is independent of the actual Bonjour hostname.
+    res.set({'Access-Control-Allow-Origin':'null','Cache-Control':'no-store'});
+    res.json({name:'Купи-Продай',gameId:'buy-and-sell',mdns:'doroga.local',port,host:req.headers.host,localIp,mdnsHost,
       joinUrl:origin()+'/',teacherUrl:origin()+'/teacher',dashboardUrl:origin()+'/dashboard',
       ipJoinUrl:ip+'/',ipTeacherUrl:ip+'/teacher',ipDashboardUrl:ip+'/dashboard',
       mdnsJoinUrl:mdns+'/',mdnsTeacherUrl:mdns+'/teacher',mdnsDashboardUrl:mdns+'/dashboard'});

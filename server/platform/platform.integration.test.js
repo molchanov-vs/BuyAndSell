@@ -35,6 +35,27 @@ async function fixture(t){
   return {runtime,request,register,connect,teacher,command};
 }
 
+test('FreeKiosk can detect the game and its screen is visible before a player joins', async t=>{
+  const f=await fixture(t);
+  const base='http://127.0.0.1:'+f.runtime.server.address().port;
+  const probe=await fetch(base+'/api/info?waiting=1',{headers:{Origin:'null'}});
+  assert.equal(probe.headers.get('access-control-allow-origin'),'null');
+  assert.equal(probe.headers.get('cache-control'),'no-store');
+  assert.equal((await probe.json()).mdns,'doroga.local');
+  const {socket}=await f.teacher();
+  assert.equal(socket.state.playerScreenCount,0);
+  const screen=io(base+'/tablets',{forceNew:true,transports:['websocket'],reconnection:false});
+  t.after(()=>screen.disconnect());
+  await until(()=>socket.state.playerScreenCount===1);
+  assert.equal(socket.state.playerCount,0);
+  const player=await f.connect((await f.register()).cookie);
+  await until(()=>socket.state.humanPlayerCount===1);
+  assert.equal(socket.state.playerScreenCount,1);
+  assert.equal(player.state.playerScreenCount,undefined);
+  screen.disconnect();
+  await until(()=>socket.state.playerScreenCount===0);
+});
+
 test('reduced profile validates years, preserves nickname rules, rejects discarded fields',()=>{
   const data={firstName:'Alex',birthYear:2016,nickname:'Капитан Фраппе'};
   assert.equal(validateProfile(data,'2026-10-15').valid,true);
