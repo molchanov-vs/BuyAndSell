@@ -318,10 +318,10 @@ test('match fill bot is created and removed automatically in lobby', () => {
 
   assert.equal(teacherState.humanPlayerCount, 1);
   assert.equal(teacherState.matchFillBotActive, true);
-  assert.equal(matchBot.name, 'КексБот');
-  assert.equal(matchBot.botNameBase, 'Кекс');
-  assert.equal(matchBot.botDisplayName, 'КексБот');
-  assert.equal(matchBot.virtualLabel, 'КексБот');
+  assert.equal(matchBot.name, 'AkamasBot');
+  assert.equal(matchBot.botNameBase, 'Akamas');
+  assert.equal(matchBot.botDisplayName, 'AkamasBot');
+  assert.equal(matchBot.virtualLabel, 'AkamasBot');
 
   const boris = game.addOrReconnectPlayer({ name: 'Борис' }).player;
   teacherState = game.publicStateForTeacher();
@@ -334,7 +334,7 @@ test('match fill bot is created and removed automatically in lobby', () => {
   assert.equal(game.removePlayers([boris.id]).ok, true);
   teacherState = game.publicStateForTeacher();
   const nextMatchBot = teacherState.players.find((player) => player.botType === 'match_fill_bot');
-  assert.equal(nextMatchBot.name, 'ПиксельБот');
+  assert.equal(nextMatchBot.name, 'TroodosBot');
 });
 
 test('match fill bot is visible to partner and acts without enabling test bots', () => {
@@ -351,7 +351,7 @@ test('match fill bot is visible to partner and acts without enabling test bots',
   assert.equal(game.start().ok, true);
   const playerState = game.publicStateForPlayer(human.id);
   assert.equal(playerState.me.partner.isBot, true);
-  assert.equal(playerState.me.partner.name.endsWith('Бот'), true);
+  assert.equal(playerState.me.partner.name.endsWith('Bot'), true);
   assert.equal(playerState.me.partner.botDisplayName, playerState.me.partner.name);
 
   const startingPair = game.publicStateForTeacher().pairs[0];
@@ -611,7 +611,7 @@ test('odd player gets match fill partner for the training round', () => {
 
   const extraState = game.publicStateForPlayer(extra.id);
   assert.equal(extraState.me.partner.isBot, true);
-  assert.equal(extraState.me.partner.name.endsWith('Бот'), true);
+  assert.equal(extraState.me.partner.name.endsWith('Bot'), true);
   assert.equal(extraState.pair.openData, true);
   assert.equal(extraState.progress.unpairedCount, 0);
 });
@@ -896,15 +896,74 @@ test('bot controller seeds 10 buy/sell pairs for simulation', () => {
   const lobbyState = game.publicStateForTeacher();
   assert.equal(lobbyState.playerCount, 20);
   assert.equal(lobbyState.players.every((player) => player.isBot), true);
-  assert.equal(lobbyState.players[0].name, 'КексБот');
-  assert.equal(lobbyState.players[19].name, 'КристаллБот');
+  assert.equal(lobbyState.players[0].name, 'AkamasBot');
+  assert.equal(lobbyState.players[19].name, 'MaroniBot');
   assert.equal(new Set(lobbyState.players.map((player) => player.name)).size, 20);
-  assert.equal(lobbyState.players.every((player) => player.name.endsWith('Бот')), true);
+  assert.equal(lobbyState.players.every((player) => player.name.endsWith('Bot')), true);
 
   assert.equal(game.start().ok, true);
   const teacherState = game.publicStateForTeacher();
   assert.equal(teacherState.pairs.length, 10);
   assert.equal(teacherState.pairs.every((pair) => pair.buyer.isBot && pair.seller.isBot), true);
+});
+
+test('all 20 test bots can join after an automatic partner leaves the lobby', () => {
+  const game = createBuyAndSellGame();
+  const bots = createBuyAndSellBotController({ game });
+  game.addOrReconnectPlayer({ name: 'Аня' });
+  const firstName = game.publicStateForTeacher().matchFillBotName;
+  game.addOrReconnectPlayer({ name: 'Борис' });
+  assert.equal(bots.addBots({ pairs: 10 }).addedCount, 20);
+  assert.equal(bots.addBots({ pairs: 10 }).addedCount, 0);
+  const state = game.publicStateForTeacher();
+  assert.equal(state.humanPlayerCount, 2);
+  assert.equal(state.botCount, 20);
+  assert.equal(state.matchFillBotActive, false);
+  assert.equal(new Set(state.players.map(player => player.name)).size, 22);
+  assert.ok(state.players.every(player => player.name !== firstName));
+  assert.equal(game.start().ok, true);
+  assert.equal(game.publicStateForTeacher().pairs.length, 11);
+});
+
+test('bot names stay unique across repeated fills, reconnections and a restored session', () => {
+  const game = createBuyAndSellGame();
+  const bots = createBuyAndSellBotController({ game });
+  const used = new Set();
+  for (let batch = 0; batch < 15; batch++) {
+    const result = bots.addBots({ pairs: 10 });
+    assert.equal(result.addedCount, 20);
+    const players = game.publicStateForTeacher().players;
+    for (const player of players) {
+      assert.match(player.name, /^[A-Z][a-zA-Z]+Bot$/);
+      assert.equal(player.name, player.botNameBase + 'Bot');
+      assert.equal(player.name, player.botDisplayName);
+      assert.equal(player.name, player.virtualLabel);
+      assert.equal(player.botNamePoolVersion, 'cyprus-1');
+      assert.ok(!used.has(player.name));
+      used.add(player.name);
+    }
+    const first = players[0];
+    const reconnect = game.addOrReconnectPlayer({ playerId: first.id, isBot: true, name: 'AkamasBot' });
+    assert.equal(reconnect.player.name, first.name);
+    assert.equal(bots.clearBots().ok, true);
+    game.restore(game.snapshot());
+  }
+  assert.equal(used.size, 300);
+});
+
+test('names skip existing nicknames regardless of case, and the test pair limit is independent of names', () => {
+  const game = createBuyAndSellGame();
+  const bots = createBuyAndSellBotController({ game });
+  game.addOrReconnectPlayer({ name: 'AKAMASbot' });
+  assert.equal(game.publicStateForTeacher().matchFillBotName, 'TroodosBot');
+  game.addOrReconnectPlayer({ name: 'PaphosBot' });
+  assert.equal(bots.publicState().maxPairs, 10);
+  assert.ok(bots.addBots({ pairs: 11 }).error);
+  assert.equal(game.publicStateForTeacher().botCount, 0);
+  const result = bots.addBots({ pairs: 10 });
+  assert.equal(result.addedCount, 20);
+  assert.equal(result.addedPlayers[0].name, 'LarnacaBot');
+  assert.equal(new Set(game.publicStateForTeacher().players.map(p => p.name.toLowerCase())).size, 22);
 });
 
 test('digital market starts a shared bid ask board with private values', () => {

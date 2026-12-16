@@ -94,29 +94,14 @@ const BOT_PROFILES = {
 };
 
 const MATCH_FILL_BOT_ID = 'match-fill-bot-01';
-const BOT_NAME_POOL_VERSION = 'mvp-1';
+const BOT_NAME_POOL_VERSION = 'cyprus-1';
 const BOT_NAME_BASE_POOL = [
-  'Кекс',
-  'Пиксель',
-  'Ириска',
-  'Лимонад',
-  'Бублик',
-  'Монетка',
-  'Кнопка',
-  'Пружинка',
-  'Мармелад',
-  'Карамель',
-  'Кубик',
-  'Стикер',
-  'Джем',
-  'Лупа',
-  'Фишка',
-  'Зефир',
-  'Пломбир',
-  'Искра',
-  'Байт',
-  'Кристалл'
+  'Akamas', 'Troodos', 'Paphos', 'Larnaca', 'Limassol', 'Nicosia',
+  'Lefkara', 'Omodos', 'Pissouri', 'Kourion', 'Kition', 'Polis',
+  'Latchi', 'Nissi', 'Protaras', 'Platres', 'Avakas', 'Kolossi',
+  'Zygi', 'Maroni', 'Kiti', 'Peyia', 'Tala', 'Souni'
 ];
+const BOT_NAME_VARIANTS = ['Sun', 'Sky', 'Bay', 'Pine', 'Fig', 'Sea', 'Wave', 'Palm', 'Reef', 'Sand'];
 
 const DEFAULT_SCENARIO_KEY = 'scenario-1';
 
@@ -889,31 +874,20 @@ function cleanPlayerName(name) {
 }
 
 function botDisplayNameFromBase(base) {
-  return `${base}Бот`;
+  return `${base}Bot`;
 }
 
-function botNameBaseFromDisplayName(name) {
-  const compactName = cleanPlayerName(name).replace(/\s+/g, '');
-  if (!compactName.endsWith('Бот') || compactName.length <= 3) return null;
-  return compactName.slice(0, -3);
-}
-
-function normalizeBotNameBase(value, fallbackBase = BOT_NAME_BASE_POOL[0]) {
-  const compactValue = cleanPlayerName(value).replace(/\s+/g, '');
-  const base = compactValue.endsWith('Бот') ? compactValue.slice(0, -3) : compactValue;
-  return base || fallbackBase;
-}
-
-function normalizeBotNameInfo(name, botNameBase = null) {
-  const base = normalizeBotNameBase(
-    botNameBase || botNameBaseFromDisplayName(name) || name,
-    BOT_NAME_BASE_POOL[0]
-  );
-  return {
-    base,
-    displayName: botDisplayNameFromBase(base),
-    poolVersion: BOT_NAME_BASE_POOL.includes(base) ? BOT_NAME_POOL_VERSION : 'custom'
-  };
+// Use short place names first. Later batches get AkamasSun, TroodosSun, etc.
+// The sequence is independent of player IDs, which may be reused after clearing the lobby.
+function botNameBaseAt(index) {
+  let base = BOT_NAME_BASE_POOL[index % BOT_NAME_BASE_POOL.length];
+  let variant = Math.floor(index / BOT_NAME_BASE_POOL.length);
+  while (variant > 0) {
+    variant -= 1;
+    base += BOT_NAME_VARIANTS[variant % BOT_NAME_VARIANTS.length];
+    variant = Math.floor(variant / BOT_NAME_VARIANTS.length);
+  }
+  return base;
 }
 
 function normalizePlayerName(name) {
@@ -1004,15 +978,15 @@ function makePlayer(name, playerId, {
   botGenerationReason = null,
   botNameBase = null
 } = {}) {
-  const botName = isBot ? normalizeBotNameInfo(name, botNameBase) : null;
+  const displayName = cleanPlayerName(name);
   return {
     id: playerId || crypto.randomUUID(),
-    name: botName?.displayName || cleanPlayerName(name),
+    name: displayName,
     connected: true,
     isBot,
-    botNameBase: botName?.base || null,
-    botDisplayName: botName?.displayName || null,
-    botNamePoolVersion: botName?.poolVersion || null,
+    botNameBase,
+    botDisplayName: isBot ? displayName : null,
+    botNamePoolVersion: isBot ? BOT_NAME_POOL_VERSION : null,
     botType: isBot ? (botType || BOT_TYPES.TEST) : null,
     botProfile: isBot ? (botProfile || BOT_PROFILES.FAIR_MIDPOINT) : null,
     botGenerationReason: isBot ? (botGenerationReason || 'facilitator_manual') : null,
@@ -2061,37 +2035,14 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     return Object.values(state.players).filter((player) => !player.isBot).length;
   }
 
-  function reserveBotNameBase(botNameBase) {
-    if (!botNameBase) return;
-    if (!state.usedBotNameBases.includes(botNameBase)) {
-      state.usedBotNameBases.push(botNameBase);
-    }
-  }
-
-  function nextAvailableBotNameBase(startIndex = 0) {
-    const usedBases = new Set(state.usedBotNameBases);
-    const usedNames = new Set(Object.values(state.players).map((player) => normalizePlayerName(player.name)));
-
-    for (let offset = 0; offset < BOT_NAME_BASE_POOL.length; offset += 1) {
-      const index = (startIndex + offset) % BOT_NAME_BASE_POOL.length;
-      const base = BOT_NAME_BASE_POOL[index];
-      if (usedBases.has(base)) continue;
-      if (usedNames.has(normalizePlayerName(botDisplayNameFromBase(base)))) continue;
+  function nextAvailableBotNameBase() {
+    const taken = new Set(Object.values(state.players).map(player => normalizePlayerName(player.name)));
+    const reserved = new Set(state.usedBotNameBases);
+    for (let index = 0; ; index++) {
+      const base = botNameBaseAt(index);
+      if (reserved.has(base) || taken.has(normalizePlayerName(botDisplayNameFromBase(base)))) continue;
       return base;
     }
-
-    return null;
-  }
-
-  function botNameInfoForNewPlayer(name, botNameBase = null) {
-    const requestedInfo = normalizeBotNameInfo(name, botNameBase);
-    if (!state.usedBotNameBases.includes(requestedInfo.base)) {
-      return requestedInfo;
-    }
-
-    const requestedIndex = BOT_NAME_BASE_POOL.indexOf(requestedInfo.base);
-    const nextBase = nextAvailableBotNameBase(requestedIndex >= 0 ? requestedIndex + 1 : 0);
-    return nextBase ? normalizeBotNameInfo(botDisplayNameFromBase(nextBase), nextBase) : null;
   }
 
   function removeMatchFillBot(reason = 'human_player_joined') {
@@ -2128,7 +2079,6 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     if (state.phase === PHASES.DECISION) return { created: false, skipped: true, reason: 'round_in_progress' };
 
     const botNameBase = nextAvailableBotNameBase();
-    if (!botNameBase) return { created: false, skipped: true, reason: 'bot_name_pool_exhausted' };
 
     const player = makePlayer(botDisplayNameFromBase(botNameBase), MATCH_FILL_BOT_ID, {
       isBot: true,
@@ -2140,7 +2090,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     player.botCreatedAt = now();
     state.players[player.id] = player;
     state.playerOrder.push(player.id);
-    reserveBotNameBase(player.botNameBase);
+    state.usedBotNameBases.push(player.botNameBase);
     return { created: true, botId: player.id, reason: 'odd_player_count' };
   }
 
@@ -2160,21 +2110,11 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     isBot = false,
     botType = null,
     botProfile = null,
-    botGenerationReason = null,
-    botNameBase = null
+    botGenerationReason = null
   } = {}) {
     if (playerId && state.players[playerId]) {
       const existing = state.players[playerId];
       existing.connected = true;
-      if (isBot) existing.isBot = true;
-      if (isBot && (botNameBase || name)) {
-        const botName = normalizeBotNameInfo(name || existing.name, botNameBase || existing.botNameBase);
-        existing.name = botName.displayName;
-        existing.botNameBase = botName.base;
-        existing.botDisplayName = botName.displayName;
-        existing.botNamePoolVersion = botName.poolVersion;
-        reserveBotNameBase(botName.base);
-      }
       if (isBot && botType) existing.botType = botType;
       if (isBot && botProfile) existing.botProfile = botProfile;
       if (!isBot) syncMatchFillBot('human_player_joined');
@@ -2185,12 +2125,8 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       return { error: 'Игра уже началась. Попросите ведущего сбросить сессию.' };
     }
 
-    const botName = isBot ? botNameInfoForNewPlayer(name, botNameBase) : null;
-    if (isBot && !botName) {
-      return { error: 'Для новых ботов нужен расширенный пул имен.' };
-    }
-
-    const cleanName = botName?.displayName || cleanPlayerName(name);
+    const botNameBase = isBot ? nextAvailableBotNameBase() : null;
+    const cleanName = isBot ? botDisplayNameFromBase(botNameBase) : cleanPlayerName(name);
     if (!cleanName) return { error: 'Введите имя.' };
     const normalizedName = normalizePlayerName(cleanName);
     const duplicate = Object.values(state.players).some((player) => normalizePlayerName(player.name) === normalizedName);
@@ -2201,11 +2137,11 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       botType: isBot ? (botType || BOT_TYPES.TEST) : null,
       botProfile: isBot ? (botProfile || BOT_PROFILES.RANDOM_VALID) : null,
       botGenerationReason: isBot ? (botGenerationReason || 'facilitator_manual') : null,
-      botNameBase: botName?.base || null
+      botNameBase
     });
     state.players[player.id] = player;
     state.playerOrder.push(player.id);
-    if (player.isBot) reserveBotNameBase(player.botNameBase);
+    if (player.isBot) state.usedBotNameBases.push(player.botNameBase);
     const botSync = syncMatchFillBot(isBot ? 'facilitator_manual' : 'odd_player_count');
     return { player, reconnected: false, botSync };
   }

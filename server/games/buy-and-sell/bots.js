@@ -1,7 +1,7 @@
-import { BOT_NAME_BASE_POOL, PHASES, botDisplayNameFromBase } from './engine.js';
+import { PHASES } from './engine.js';
 
 const DEFAULT_TARGET_PAIRS = 10;
-const MAX_BOT_PAIRS = Math.floor(BOT_NAME_BASE_POOL.length / 2);
+const MAX_BOT_PAIRS = 10;
 const BOT_ID_PREFIX = 'bot-player-';
 const MATCH_FILL_BOT_TYPE = 'match_fill_bot';
 const TEST_BOT_TYPE = 'test_bot';
@@ -36,10 +36,6 @@ function actionDelay(settings, random) {
   return randomInteger(min, max, random);
 }
 
-function botName(index) {
-  return botDisplayNameFromBase(BOT_NAME_BASE_POOL[index - 1] || `Запас${index}`);
-}
-
 function botId(index) {
   return `${BOT_ID_PREFIX}${String(index).padStart(2, '0')}`;
 }
@@ -50,25 +46,6 @@ function playerName(players, playerId) {
 
 function playerById(players, playerId) {
   return players.find((player) => player.id === playerId) || null;
-}
-
-function botIndexFromPlayer(player) {
-  const idMatch = String(player.id || '').match(/^bot-player-(\d+)$/);
-  if (idMatch) return Number(idMatch[1]);
-  const poolIndex = BOT_NAME_BASE_POOL.findIndex((base) => player.name === botDisplayNameFromBase(base));
-  return poolIndex >= 0 ? poolIndex + 1 : null;
-}
-
-function nextBotIndex(players, reservedIndexes) {
-  const used = new Set(reservedIndexes);
-  for (const player of players) {
-    const index = botIndexFromPlayer(player);
-    if (Number.isFinite(index)) used.add(index);
-  }
-
-  let index = 1;
-  while (used.has(index)) index += 1;
-  return index;
 }
 
 function formatAction({ type, pairNumber, playerName: name, price, accepted }) {
@@ -173,8 +150,8 @@ export function createBuyAndSellBotController({
     }
 
     const requestedPairs = Number(pairs ?? targetPairs);
-    if (Number.isFinite(requestedPairs) && requestedPairs * 2 > BOT_NAME_BASE_POOL.length) {
-      return { error: 'Для большего числа ботов нужен расширенный пул имен.' };
+    if (Number.isFinite(requestedPairs) && requestedPairs > MAX_BOT_PAIRS) {
+      return { error: `Можно добавить не более ${MAX_BOT_PAIRS} пар ботов.` };
     }
 
     targetPairs = normalizeTargetPairs(pairs);
@@ -183,28 +160,16 @@ export function createBuyAndSellBotController({
       .filter((player) => player.botType !== MATCH_FILL_BOT_TYPE);
     const players = state.players || [];
     const reservedIds = new Set(players.map((player) => player.id));
-    const reservedNames = new Set(players.map((player) => player.name));
-    const reservedIndexes = new Set(existingBots.map(botIndexFromPlayer).filter(Number.isFinite));
     const addedPlayers = [];
+    let index = 1;
 
     while (existingBots.length + addedPlayers.length < targetPlayers) {
-      const index = nextBotIndex(players, reservedIndexes);
-      reservedIndexes.add(index);
-      const playerId = botId(index);
-      const name = botName(index);
-      if (reservedIds.has(playerId) || reservedNames.has(name)) continue;
+      const playerId = botId(index++);
+      if (reservedIds.has(playerId)) continue;
 
-      const result = game.addOrReconnectPlayer({
-        name,
-        playerId,
-        isBot: true,
-        botType: TEST_BOT_TYPE,
-        botNameBase: BOT_NAME_BASE_POOL[index - 1]
-      });
+      const result = game.addOrReconnectPlayer({ playerId, isBot: true, botType: TEST_BOT_TYPE });
       if (result.error) return { error: result.error, addedPlayers };
 
-      reservedIds.add(playerId);
-      reservedNames.add(name);
       botPlayerIds.add(result.player.id);
       addedPlayers.push({ id: result.player.id, name: result.player.name });
     }

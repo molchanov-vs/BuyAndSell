@@ -1,0 +1,120 @@
+/* Stable colours across the recorded outcome and the local price experiment. */
+.trainingReview, .personalHistory {
+  --buyer-ink:#17538d; --seller-ink:#924610;
+  --buyer-fill:#3979bf; --seller-fill:#ef9c44;
+}
+[data-part=buyer] { --ink:var(--buyer-ink); --fill:var(--buyer-fill) }
+[data-part=seller] { --ink:var(--seller-ink); --fill:var(--seller-fill) }
+[data-part=unused] { --fill:repeating-linear-gradient(120deg,#74968b 0 6px,#496f65 6px 12px) }
+[data-part=done] { --fill:#7ee6ba }
+[data-part=counter] { --fill:#ffcc74 }
+.reviewBar { display:flex; background:var(--edge); border-radius:12px; height:30px; overflow:hidden }
+.reviewBar>div { background:var(--fill) }
+.reviewBar>div+div { box-shadow:inset 2px 0 white }
+.trainingReview {
+  display:grid; grid-template-columns:34% minmax(0,1fr); align-self:center;
+  width:min(100%,1080px); background:white; border:1px solid var(--edge);
+  box-shadow:var(--shade); border-radius:26px; overflow:hidden;
+  --space:clamp(20px,min(3vw,4.4vh),40px);
+}
+.reviewRecord,.reviewLab { padding:var(--space); display:flex; flex-direction:column; min-width:0 }
+.reviewRecord { background:#e7f2ff; color:var(--buyer-ink); justify-content:center }
+.seller .reviewRecord { background:#fff1dc; color:var(--seller-ink) }
+.reviewRole,.recordStatus,.reviewHeading,.reviewHeading span,.recordGain strong,.experimentTitle,.experimentControls {
+  display:flex; align-items:center; gap:9px;
+}
+.reviewRole { font-size:clamp(16px,1.9vw,22px); font-weight:750; margin-bottom:auto }
+.reviewRecord h1 { margin:var(--space) 0 8px; font-size:clamp(24px,2.7vw,34px); line-height:1.15 }
+.reviewRecord p { margin:0; font-size:clamp(16px,1.6vw,19px); line-height:1.45; overflow-wrap:anywhere }
+.recordGain { margin:var(--space) 0; font-size:18px; font-weight:650 }
+.recordGain strong { font-size:clamp(52px,6.6vw,82px); line-height:1.12; letter-spacing:-.05em; gap:16px }
+.recordGain svg { width:.54em; height:.54em }
+.recordStatus { border-top:1px solid #163b3429; padding-top:18px; font-weight:700; margin-top:auto; font-size:16px }
+.reviewHeading,.experimentTitle { justify-content:space-between }
+.reviewHeading h2 { margin:0; font-size:clamp(20px,2.2vw,26px) }
+.reviewHeading span { font-weight:680; color:var(--secondary); white-space:nowrap; font-size:17px }
+.reviewSides { display:flex; justify-content:space-between; margin:clamp(14px,3.8vh,32px) 0 15px }
+.reviewSides>div { display:grid; color:var(--ink); font-size:clamp(16px,1.8vw,20px); font-weight:700 }
+.reviewSides>div:last-child { text-align:right }
+.reviewSides strong { font-size:clamp(38px,5vw,62px); line-height:1.2; letter-spacing:-.045em }
+.reviewSides span:last-child { font-size:17px; font-weight:600 }
+.reviewExperiment { margin-top:var(--space); padding-top:12px; border-top:1px solid var(--edge) }
+.experimentTitle { font-size:clamp(16px,1.9vw,21px) }
+.experimentTitle button,.experimentControls button {
+  background:var(--wash); color:var(--green); min-width:48px; padding:8px;
+}
+.experimentTitle button { font-size:16px; padding:8px 12px; background:transparent }
+.experimentTitle button:disabled { visibility:hidden }
+.experimentControls { gap:8px }
+.experimentControls output { font-size:36px; font-weight:800; min-width:2em; text-align:center; letter-spacing:-.04em }
+.experimentControls .picker { flex:1; min-width:0; margin-left:14px; padding-top:8px }
+.experimentControls .pickerLabels { font-size:16px; margin-top:-8px }
+.reviewExperiment p { color:var(--secondary); margin:8px 0 0; font-size:16px }
+.personalHistory { display:grid; grid-template-columns:minmax(130px,18%) 1fr; gap:8px 18px; align-items:center; margin-top:14px; padding-top:14px; border-top:1px solid var(--edge); font-size:17px }
+.historyPlot { display:flex; gap:8px; justify-content:space-around }
+.historyEntry { display:grid; text-align:center; color:var(--ink); gap:4px; font-size:15px; flex:1 }
+.historyBar { height:clamp(32px,7vh,76px); display:flex; align-items:end; justify-content:center; border-bottom:1px solid var(--edge) }
+.historyBar i { width:min(68%,90px); background:var(--fill); border-radius:6px 6px 0 0 }
+.historyBar svg { margin:auto; color:var(--ink) }
+@media (max-height:650px) {
+  .trainingReview { --space:18px }
+  .reviewSides { margin:14px 0 }
+  .reviewExperiment { margin-top:16px; padding-top:4px }
+  .reviewExperiment p { margin-top:4px }
+  .personalHistory { margin-top:8px; padding-top:8px }
+}
+@media (max-width:760px) {
+  .trainingReview,.personalHistory { grid-template-columns:minmax(0,1fr) }
+  .trainingReview { --space:16px }
+  .reviewRecord { display:grid; grid-template-columns:1fr auto; align-items:center; gap:6px }
+  .reviewRecord h1,.recordGain,.reviewRole { margin:0 }
+  .recordGain { grid-column:2; grid-row:1/4; font-size:15px; text-align:center }
+  .recordGain strong { font-size:40px; justify-content:center }
+  .recordStatus { display:none }
+  .reviewHeading,.experimentTitle { flex-wrap:wrap }
+  .reviewHeading span { font-size:15px }
+  .experimentControls { flex-wrap:wrap; justify-content:center }
+  .experimentControls .picker { flex-basis:100%; margin:0; padding:0 }
+  .historyPlot { flex-wrap:wrap }
+  .historyEntry { min-width:60px }
+}
+
+/* The projector never shows player identifiers or private limits. */
+.stageView.roundProjection {
+  --buyer-fill:#88c6ff; --seller-fill:#ffbf69;
+  --unit:min(1vw,1.78vh);
+  padding:5vh 6.5vw; gap:3vh; justify-content:space-between;
+}
+.roundProjection .stageMark { font-size:clamp(19px,calc(2 * var(--unit)),52px) }
+.roundProjection header { display:flex; justify-content:space-between; align-items:baseline; gap:2vw; flex-wrap:wrap }
+.roundProjection h1 { margin:0; font-size:clamp(36px,calc(5.1 * var(--unit)),125px) }
+.roundProjection header div,.projectionChart h2 { font-size:clamp(20px,calc(2.15 * var(--unit)),58px); color:#c0ead7; font-weight:600 }
+.roundProjection header b { color:#fff; font-size:1.45em; margin-left:.2em }
+.projectionChart h2 { margin:0 0 2.4vh }
+.projectionChart h2 svg { width:1em; height:1em; vertical-align:-.15em }
+.projectionChart .reviewBar { height:8vh; border-radius:1.5vh; background:#41685e }
+.projectionChart .reviewBar>div+div { box-shadow:inset 4px 0 #103d33 }
+.marketTotal { margin-left:2vw }
+.pairComparison { display:flex; gap:1.2vw; justify-content:space-evenly }
+.pairColumn { flex:1; max-width:9vw; text-align:center; font-size:clamp(16px,calc(2.1 * var(--unit)),52px) }
+.pairComparison .reviewBar { flex-direction:column-reverse; border-radius:.6vw; height:18vh; margin-bottom:1vh }
+.pairComparison .reviewBar>div+div { box-shadow:inset 0 -3px #103d33 }
+.projectionLegend { display:flex; justify-content:space-between; gap:1.5vw; margin-top:3vh }
+.projectionLegend>div { font-size:clamp(19px,calc(2.45 * var(--unit)),64px); font-weight:660 }
+.projectionLegend span { display:flex; align-items:center; gap:.45em }
+.projectionLegend i { height:.76em; width:.76em; display:inline-block; background:var(--fill); border-radius:.18em }
+.projectionLegend strong { font-size:2em; line-height:1.2; letter-spacing:-.04em }
+.projectionLegend small { font-size:.96em; color:#c0ead7; margin-left:.56em }
+.reviewQuestion {
+  display:flex; align-items:center; gap:.65em; color:#ffdc81;
+  font-size:clamp(25px,calc(3.25 * var(--unit)),80px); font-weight:720; letter-spacing:-.03em;
+  line-height:1.18; padding-top:3.6vh; border-top:1px solid #ffffff50;
+}
+.reviewQuestion svg { height:1em; width:1em }
+@media (max-aspect-ratio:1/1) {
+  .projectionLegend { flex-direction:column }
+  .projectionLegend>div { display:flex; align-items:baseline }
+  .projectionLegend span { flex:1 }
+  .projectionLegend strong { font-size:1.3em }
+  .roundProjection header { flex-direction:column }
+}

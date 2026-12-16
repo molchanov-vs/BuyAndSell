@@ -5,10 +5,11 @@ import './styles.css';
 import { PlayerGate, TeacherGate, TrackingNotice, installGameCommands } from '@decisionlab/platform/client';
 import '@fontsource-variable/manrope';
 import { ArrowLeftRight, ShoppingBag, Store, ArrowRight, CheckCircle2, Hourglass, Minus, Plus, Coins,
-  Timer, CircleUserRound, LockKeyhole, Pause, Play, Settings2, Bot, Users, Tablet, ChevronDown, RotateCcw, ChartColumn, Radio } from 'lucide-react';
+  Timer, CircleUserRound, LockKeyhole, Pause, Play, Settings2, Bot, Users, Tablet, ChevronDown, RotateCcw, Radio } from 'lucide-react';
 import marketArt from './market.svg';
 import './teacher.css';
 import './decision.css';
+import { PersonalHistory, RoundProjection, TrainingReview } from './RoundReview.jsx';
 
 // Keep the pre-login tablet connection independent of authenticated handshakes.
 const socket = io({ autoConnect: false, forceNew: true });
@@ -1317,7 +1318,7 @@ function DealScreen({ state, error }) {
         <div className="limit"><span>{marketValueLabel(me.role)}</span><b>{limit} <Coins/></b></div>
         {pair.openData !== false ? <div className="partnerLimit">{buyer ? 'Минимум продавца' : 'Максимум покупателя'} <b>{partnerLimit}</b></div>
           : <div className="secret"><LockKeyhole size={16}/>Граница партнёра скрыта</div>}
-        <div className="partner"><span>Партнёр</span><strong>{partner}{me.partner?.isBot && ' · бот'}</strong></div>
+        <div className="partner"><span>{me.partner?.isBot ? 'Партнёр · бот' : 'Партнёр'}</span><strong>{partner}</strong></div>
         <PairMemory pair={pair}/>
       </aside>
       <article className="tradeAction" aria-live="polite">
@@ -1590,6 +1591,7 @@ function MarketPlayerResult({ state }) {
         ) : (
           <NoDealResultFeedback feedback={feedback} final={state.phase === 'game_over'} />
         )}
+        <PersonalHistory history={state.me?.history}/>
       </section>
     </Shell>
   );
@@ -1599,6 +1601,13 @@ function PlayerResult({ state }) {
   const pair = state.pair || state.round?.result?.pairs?.find((item) => item.id === state.me?.pairId);
   const reducedMotion = useReducedMotion();
   const feedback = resultFeedbackForPlayer(pair, state.me, state.productPulse?.selectedProduct?.label || '');
+
+  if (state.scenario.training && pair?.openData && feedback.role !== 'observer') {
+    return <Shell className="playerShell resultShell">
+      <TrainingReview key={pair.id} pair={pair} feedback={feedback} final={state.phase === 'game_over'}
+        product={state.productPulse?.selectedProduct?.label}/>
+    </Shell>;
+  }
 
   return (
     <Shell className="playerShell resultShell">
@@ -1620,6 +1629,7 @@ function PlayerResult({ state }) {
         ) : (
           <NoDealResultFeedback feedback={feedback} final={state.phase === 'game_over'} />
         )}
+        <PersonalHistory history={state.me?.history}/>
       </section>
     </Shell>
   );
@@ -3519,19 +3529,7 @@ function DashboardApp({ state }) {
   }
 
   if (state.scenario.training || state.dashboardAnalyticsView !== 'advanced') {
-    const {completedPairs,totalPairs,averagePrice} = state.progress;
-    const final = state.phase === 'game_over';
-    const result = state.history[state.history.length - 1];
-    const question = ['','Как вы разделили выгоду?', 'Почему не все цены подходят?', 'Когда помогла встречная цена?', 'Как повлияла прошлая сделка?', 'Стоило ли ждать лучшей цены?'][state.scenario.order];
-    return <main className="stageView">
-      <div className="stageMark"><ChartColumn/> {scenarioName(state.scenario)} · {final ? 'Финал · Последний раунд' : 'Раунд ' + state.roundNumber + ' из ' + state.settings.roundsTotal}</div>
-      <h1>{question}</h1>
-      <section className="stageNumbers">
-        <Stat label="Сделки" value={completedPairs}/>
-        {isMarketScenario ? <Stat label="Общая выгода" value={result?.totalMarketSurplus ?? 0}/> : <Stat label="Без сделки" value={totalPairs-completedPairs}/>}
-        <Stat label="Средняя цена" value={averagePrice ?? '—'}/>
-      </section>
-    </main>;
+    return <RoundProjection state={state} scenario={scenarioName(state.scenario)}/>;
   }
   return <DashboardResults state={state}/>;
 }
