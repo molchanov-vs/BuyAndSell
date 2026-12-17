@@ -54,7 +54,8 @@
 .teacherScreen { max-width: 1528px; margin: auto; min-height: calc(100dvh - var(--tw-nav-height)); }
 .teacherScreen :is(.teacherMain,.teacherSide,.teacherSurveyMain,.panel,.analyticsGrid,.marketTeacherGrid,.stat,.tableWrap,.analyticsBlock) { min-width: 0; }
 .teacherScreen :is(.teacherMain,.teacherSide,.teacherSurveyMain,.analyticsPanel,.marketTeacherGrid,.analyticsBlock) { grid-template-columns: minmax(0,1fr); }
-.teacherScreen .teacherHeader { align-items: center; }
+.teacherScreen .teacherHeader { align-items: center; flex-wrap: wrap; }
+.teacherHeader .productTextBadge { margin-right:auto; font-size:16px; border:1px solid var(--line); }
 .teacherScreen h1 { font-size: clamp(24px, 2.4vw, 34px); line-height: 1.17; letter-spacing: -.035em; }
 .teacherScreen h2 { font-size: 20px; letter-spacing: -.02em; }
 .teacherScreen .eyebrow { color: var(--muted); font-size: 11px; font-weight: 750; letter-spacing: .1em; margin-bottom: 10px; }
@@ -121,6 +122,23 @@
 .lobbySetup { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; align-items: start; }
 .teacherScreen .lobbyRoster, .teacherScreen .botPanel { display: grid; gap: 14px; }
 .teacherScreen .lobbyRoster .sectionHeader { flex-wrap: wrap; align-items: center; }
+.teacherScreen .lobbyBalance {
+  display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+  border-radius: 12px; background: var(--tint); color: var(--color-action); overflow-wrap: anywhere;
+}
+.teacherScreen .lobbyBalance svg { flex: none; }
+.teacherScreen .lobbyBalance > div { flex: 1; }
+.teacherScreen .partnerSwitch {
+  flex: none; display: inline-flex; gap: 10px; align-items: center; padding: 0 6px;
+  background: transparent; color: var(--ink); border: none; font-weight: 700;
+}
+.teacherScreen .partnerSwitch span {
+  display: flex; width: 44px; height: 26px; padding: 3px; border-radius: 20px; background: #70857d;
+}
+.teacherScreen .partnerSwitch span::before { content: ''; width: 20px; height: 20px; border-radius: 50%; background: white; }
+.teacherScreen .partnerSwitch[aria-checked=true] span { background: var(--color-action); justify-content: flex-end; }
+.teacherScreen .partnerStatus { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+.teacherScreen .lobbyBalance p { margin: 4px 0 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
 .teacherScreen :is(.sectionHeader,.aiBriefHeader) h2 { margin: 0; }
 .screenCounts { font-size: 14px; color: var(--muted); }
 .screenCounts b { color: var(--color-action); margin-left: 4px; }
@@ -131,9 +149,8 @@
 .teacherScreen .rosterItem.disconnected span { color: var(--color-negative-text); }
 .teacherScreen .rosterItem.buyer span, .teacherScreen .pairsTable :is(th,td):is(:nth-child(2),:nth-child(6)) { color: var(--color-role-buyer-text); }
 .teacherScreen .rosterItem.seller span, .teacherScreen .pairsTable :is(th,td):is(:nth-child(3),:nth-child(7)) { color: var(--color-role-seller-text); }
-.teacherScreen :is(.botNotice,.pulseActiveNotice,.aiNotice) { background: var(--color-role-buyer-soft); color: var(--color-role-buyer-text); border-color: #c4deed; }
-.teacherScreen :is(.botNotice strong,.botNotice p,.pulseActiveNotice span) { color: #235374; }
-.teacherScreen .botNotice p { font-size: 14px; }
+.teacherScreen :is(.pulseActiveNotice,.aiNotice) { background: var(--color-role-buyer-soft); color: var(--color-role-buyer-text); border-color: #c4deed; }
+.teacherScreen .pulseActiveNotice span { color: #235374; }
 .teacherScreen :is(.aiHeadline small,.aiBriefList span,.aiBriefList.subdued ul,.productSelectedBanner span,.productTieBreak span,.productPriceLines span,.pulseDistributionAction,.pulseResponseCard header span,.pulseResponseCard header small,.pulseResponseAnswers span,.pulseCustomText span,.pulseCustomHeader span,.customStatus.empty) { color: var(--muted); }
 .teacherScreen :is(.aiBriefList ul,.pulseMiniBar span,.productMiniPanel,.pulseResponseCard) { color: var(--ink); }
 .teacherScreen :is(.aiSeverity:not(.good):not(.critical),.aiNotice.warningNotice,.customStatus.review,.pulseCustomOriginBadge) { background: var(--color-role-seller-soft); color: var(--color-role-seller-text); }

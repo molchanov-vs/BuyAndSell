@@ -745,6 +745,7 @@ function ProductPulsePlayerSurvey({ pulse, error }) {
   const step = pulse.activeStep;
   const config = pulse.config || {};
   const selectedProduct = productPulseSelectedProduct(pulse);
+  const hasVote = pulse.lockedSteps?.[PRODUCT_PULSE_PRODUCT_VOTE];
   const minSelections = config.minSelections || 2;
   const maxSelections = config.maxSelections || 3;
   const isSellerQuestion = step === PRODUCT_PULSE_SELLER_PRICE;
@@ -831,14 +832,12 @@ function ProductPulsePlayerSurvey({ pulse, error }) {
             <p className="eyebrow gameTitle">{selectedProduct.label}</p>
             <h1>{isSellerQuestion ? 'Представь, что ты продавец' : 'Представь, что ты покупатель'}</h1>
           </div>
-          <div className="pulseStepBadge">{isSellerQuestion ? '2 / 3' : '3 / 3'}</div>
+          <div className="pulseStepBadge">{hasVote ? (isSellerQuestion ? '2 / 3' : '3 / 3') : (isSellerQuestion ? '1 / 2' : '2 / 2')}</div>
         </header>
 
         <section className="pulseQuestionBlock productPriceBlock">
           <h2>
-            {isSellerQuestion
-              ? 'За сколько монет ты готов продать этот товар?'
-              : 'За сколько монет ты готов купить этот товар?'}
+            За сколько монет ты готов {isSellerQuestion ? 'продать' : 'купить'} {productTradeLabel(selectedProduct)}?
           </h2>
           <p className="muted">
             {isSellerQuestion
@@ -1102,27 +1101,25 @@ function PlayerDesk({state, participant, onOpenProfile, children}) {
 function WaitingRoom({ state }) {
   return <Shell className="playerShell waitingShell">
     <section className="welcome">
-      <img src={marketArt} alt=""/>
+      <ProductBadge pulse={state.productPulse}/>
       <div>
         <span className="connected"><CheckCircle2 size={20}/> Ты в игре</span>
         <h1>Ждём старта</h1>
-        <p>Когда ведущий начнёт раунд, здесь появятся твоя роль и условия сделки.</p>
+        <p>В начале раунда ты узнаешь свою роль и условия сделки.</p>
         <div className="welcomeFacts"><span>Сценарий <b>{scenarioName(state.scenario)}</b></span>
           <span>Игроков <b>{state.playerCount}</b></span></div>
-        <ProductBadge pulse={state.productPulse}/>
       </div>
     </section>
   </Shell>;
 }
 
 function ProductBadge({ pulse }) {
-  if (!pulse?.selectedProduct) return null;
-  const product = pulse.selectedProduct;
+  const product = pulse?.selectedProduct;
+  if (!product) return null;
   return (
     <div className="productTextBadge">
       <ProductImage product={product} className="productBadgeImage" />
-      <span>Товар</span>
-      <strong>{product.label}</strong>
+      <strong>{product.unit && <small>1 {product.unit}</small>}{product.label}</strong>
     </div>
   );
 }
@@ -1318,7 +1315,7 @@ function DealScreen({ state, error }) {
         <div className="limit"><span>{marketValueLabel(me.role)}</span><b>{limit} <Coins/></b></div>
         {pair.openData !== false ? <div className="partnerLimit">{buyer ? 'Минимум продавца' : 'Максимум покупателя'} <b>{partnerLimit}</b></div>
           : <div className="secret"><LockKeyhole size={16}/>Граница партнёра скрыта</div>}
-        <div className="partner"><span>{me.partner?.isBot ? 'Партнёр · бот' : 'Партнёр'}</span><strong>{partner}</strong></div>
+        <div className="partner"><span>{me.partner?.isBot ? (state.aiPartnerEnabled && me.partner.botType === 'match_fill_bot' ? 'Партнёр · ИИ' : 'Партнёр · бот') : 'Партнёр'}</span><strong>{partner}</strong></div>
         <PairMemory pair={pair}/>
       </aside>
       <article className="tradeAction" aria-live="polite">
@@ -1427,11 +1424,19 @@ function resultFailureCopy(pair, currentPlayerId) {
   };
 }
 
-function productTradeLabel(productLabel) {
-  return productLabel ? 'товар «' + productLabel + '»' : 'товар';
+function productTradeLabel(product) {
+  if (product?.unit) return product.unit + ' ' + product.label;
+  return product?.label ? 'товар «' + product.label + '»' : 'товар';
 }
 
-function resultFeedbackForPlayer(pair, me, productLabel = '') {
+function dealDescription(role, product, price) {
+  const count = price % 100;
+  const last = price % 10;
+  const currency = count >= 11 && count <= 14 ? 'монет' : last === 1 ? 'монету' : last >= 2 && last <= 4 ? 'монеты' : 'монет';
+  return `Ты ${role === 'buyer' ? 'купил' : 'продал'} ${productTradeLabel(product)} за ${formatNumber(price)} ${currency}`;
+}
+
+function resultFeedbackForPlayer(pair, me, product) {
   const currentPlayerId = me?.playerId;
   if (pair?.deal) {
     const isBuyer = pair.buyer?.id === currentPlayerId;
@@ -1450,9 +1455,7 @@ function resultFeedbackForPlayer(pair, me, productLabel = '') {
       benefit,
       partnerBenefit,
       price: pair.deal.price,
-      actionLine: isBuyer
-        ? `Ты купил ${productTradeLabel(productLabel)} за ${formatNumber(pair.deal.price)}`
-        : `Ты продал ${productTradeLabel(productLabel)} за ${formatNumber(pair.deal.price)}`,
+      actionLine: dealDescription(role, product, pair.deal.price),
       privateLabel: isBuyer ? 'Твой максимум' : 'Твой минимум',
       privateValue: personalLimit,
       partnerVisible: pair.openData !== false,
@@ -1473,7 +1476,7 @@ function resultFeedbackForPlayer(pair, me, productLabel = '') {
   };
 }
 
-function ResultTransferScene({ feedback }) {
+function ResultTransferScene({ feedback, product }) {
   return (
     <div className={`resultTransferScene ${feedback.role === 'seller' ? 'sellerView' : 'buyerView'}`} aria-hidden="true">
       <div className="transferNode buyerNode">
@@ -1481,7 +1484,7 @@ function ResultTransferScene({ feedback }) {
       </div>
       <div className="transferLane">
         <div className="tradeCardMini">{formatNumber(feedback.price)}</div>
-        <div className="productToken" />
+        <ProductImage product={product} className="productToken" />
         <div className="coinToken coinOne" />
         <div className="coinToken coinTwo" />
         <div className="coinToken coinThree" />
@@ -1493,7 +1496,7 @@ function ResultTransferScene({ feedback }) {
   );
 }
 
-function DealResultFeedback({ feedback, final }) {
+function DealResultFeedback({ feedback, final, product }) {
   const {price,privateValue,benefit,role} = feedback;
   return <div className="resultFeedback receipt">
     <div className="receiptSummary">
@@ -1502,7 +1505,7 @@ function DealResultFeedback({ feedback, final }) {
       <p>{feedback.actionLine}</p>
     </div>
     <div className="receiptDetails">
-      <ResultTransferScene feedback={feedback}/>
+      <ResultTransferScene feedback={feedback} product={product}/>
       <div className="calculation"><span>{feedback.privateLabel}</span><b>{privateValue}</b></div>
       <div className="calculation"><span>Твоя выгода</span>
         <b>{role === 'buyer' ? privateValue + ' − ' + price : price + ' − ' + privateValue} = {benefit}</b></div>
@@ -1528,7 +1531,7 @@ function resultFeedbackForMarketPlayer(state) {
   const market = state.market;
   const participant = market?.participant;
   const deal = market?.deal;
-  const productLabel = state.productPulse?.selectedProduct?.label || '';
+  const product = state.productPulse?.selectedProduct;
 
   if (participant && deal) {
     const isBuyer = participant.role === 'buyer';
@@ -1543,9 +1546,7 @@ function resultFeedbackForMarketPlayer(state) {
       benefit,
       partnerBenefit,
       price: deal.price,
-      actionLine: isBuyer
-        ? `Ты купил ${productTradeLabel(productLabel)} за ${formatNumber(deal.price)}`
-        : `Ты продал ${productTradeLabel(productLabel)} за ${formatNumber(deal.price)}`,
+      actionLine: dealDescription(participant.role, product, deal.price),
       privateLabel: marketValueLabel(participant.role),
       privateValue: participant.value,
       partnerVisible: false,
@@ -1587,7 +1588,7 @@ function MarketPlayerResult({ state }) {
         <h1>{state.phase === 'game_over' ? 'Сценарий завершен' : 'Итог рынка'}</h1>
         <ProductBadge pulse={state.productPulse} />
         {feedback.dealSuccess ? (
-          <DealResultFeedback feedback={feedback} final={state.phase === 'game_over'} />
+          <DealResultFeedback feedback={feedback} product={state.productPulse?.selectedProduct} final={state.phase === 'game_over'} />
         ) : (
           <NoDealResultFeedback feedback={feedback} final={state.phase === 'game_over'} />
         )}
@@ -1600,12 +1601,12 @@ function MarketPlayerResult({ state }) {
 function PlayerResult({ state }) {
   const pair = state.pair || state.round?.result?.pairs?.find((item) => item.id === state.me?.pairId);
   const reducedMotion = useReducedMotion();
-  const feedback = resultFeedbackForPlayer(pair, state.me, state.productPulse?.selectedProduct?.label || '');
+  const feedback = resultFeedbackForPlayer(pair, state.me, state.productPulse?.selectedProduct);
 
   if (state.scenario.training && pair?.openData && feedback.role !== 'observer') {
     return <Shell className="playerShell resultShell">
       <TrainingReview key={pair.id} pair={pair} feedback={feedback} final={state.phase === 'game_over'}
-        product={state.productPulse?.selectedProduct?.label}/>
+        product={<ProductBadge pulse={state.productPulse}/>}/>
     </Shell>;
   }
 
@@ -1625,7 +1626,7 @@ function PlayerResult({ state }) {
         <h1>{state.phase === 'game_over' ? 'Сценарий завершен' : 'Итоги пары'}</h1>
         <ProductBadge pulse={state.productPulse} />
         {feedback.dealSuccess ? (
-          <DealResultFeedback feedback={feedback} final={state.phase === 'game_over'} />
+          <DealResultFeedback feedback={feedback} product={state.productPulse?.selectedProduct} final={state.phase === 'game_over'} />
         ) : (
           <NoDealResultFeedback feedback={feedback} final={state.phase === 'game_over'} />
         )}
@@ -1663,7 +1664,32 @@ function ScreenControls({ view, state }) {
   );
 }
 
-function LobbyRoster({ state }) {
+function PartnerControl({ state, ask }) {
+  const ai = state.bots?.aiPartner;
+  const enabled = state.aiPartnerEnabled;
+  const name = state.matchFillBotName;
+  function toggle() {
+    if (enabled) socket.emit('teacher_partner_ai', { enabled: false });
+    else ask('teacher_partner_ai', { enabled: true }, 'Включить ИИ для бота?',
+      'При нечётном составе один бот будет отправлять в OpenAI роль, доступные цены и историю своей пары без имён. Запросы оплачиваются по тарифу API. Если ИИ недоступен, бот сделает ход локально.',
+      'Включить ИИ');
+  }
+  return <div className="lobbyBalance">
+    <Bot size={24} aria-hidden="true"/>
+    <div role="status">
+      <strong>{name ? name + ' добавлен автоматически' : 'Бот для пары'}</strong>
+      <p>{name ? 'Если до старта войдёт ещё один игрок, бот покинет лобби.'
+        : 'При нечётном составе один бот присоединится автоматически.'}</p>
+      {!ai?.available && <p>Для ИИ нужен ключ OpenAI на сервере. Бот может играть локально.</p>}
+    </div>
+    <button className="partnerSwitch" role="switch" aria-label="ИИ для бота" aria-checked={enabled}
+      disabled={!ai?.available && !enabled} onClick={toggle}>
+      ИИ <span aria-hidden="true"/>
+    </button>
+  </div>;
+}
+
+function LobbyRoster({ state, ask }) {
   const online = state.players.filter(player => player.connected && !player.isBot).length;
   return (
     <section className="panel lobbyRoster">
@@ -1671,6 +1697,7 @@ function LobbyRoster({ state }) {
         <h2>{state.phase === 'lobby' ? 'Лобби' : 'Игроки и роли'}</h2>
         {state.phase !== 'lobby' && <span className="muted">{online} на связи</span>}
       </div>
+      {state.phase === 'lobby' && <PartnerControl state={state} ask={ask}/>}
       {state.players.length ? <PlayerRoster players={state.players}/> :
         <div className="lobbyEmpty">
           <img src={marketArt} alt=""/>
@@ -1781,7 +1808,7 @@ function TeacherApp({ state, error, setError }) {
 
   const stage = JSON.stringify([state?.sessionId, state?.activeScenarioId, state?.phase, state?.roundNumber,
     state?.productPulse?.activeStep, state?.marketPulse?.activePhase, state?.marketPulse?.activeStep,
-    state?.players?.map(p => p.id), state?.settings]);
+    state?.players?.map(p => p.id), state?.settings, state?.aiPartnerEnabled, state?.productPulse?.selectedProduct?.id]);
   useEffect(() => { setConfirmation(null); }, [stage, teacherTab]);
   function ask(event, payload, title, message, label, danger = false) {
     setConfirmation({ event, payload, title, message, label, danger, stage });
@@ -1800,7 +1827,7 @@ function TeacherApp({ state, error, setError }) {
   const collecting = Boolean(state.productPulse?.activeStep || state.marketPulse?.activeStep);
   const projectingSurvey = collecting || state.productPulse?.dashboardView || state.marketPulse?.dashboardFocus;
   const screenView = state.dashboardView === 'summary' && projectingSurvey ? 'survey' : state.dashboardView;
-  const canStart = state.phase === 'lobby' && state.playerCount >= 2 && !collecting;
+  const canStart = state.phase === 'lobby' && state.playerCount >= 2 && state.playerCount % 2 === 0 && !collecting;
   const canFinish = state.phase === 'decision';
   const canNext = state.phase === 'result' && !collecting;
   const canSelectScenario = !collecting && (state.phase === 'lobby' || state.phase === 'game_over');
@@ -1869,6 +1896,7 @@ function TeacherApp({ state, error, setError }) {
           <p className="eyebrow gameTitle">Сценарий {state.scenario.order} · {scenarioName(state.scenario)}</p>
           <h1>Купи-продай</h1>
         </div>
+        <ProductBadge pulse={state.productPulse}/>
         <div className="teacherState">
           <span>{state.isPaused ? "Пауза" : phaseLabel(state.phase)}</span>
           {state.roundNumber > 0 && <span>Раунд {state.roundNumber} из {settings.roundsTotal}</span>}
@@ -1901,10 +1929,17 @@ function TeacherApp({ state, error, setError }) {
             </>}
           </section>
 
-          {state.phase === 'lobby' && <LobbyRoster state={state} />}
+          {state.phase === 'lobby' && <LobbyRoster state={state} ask={ask} />}
           {state.phase !== 'lobby' && <>
             <section className="panel">
               <h2>{isMarketScenario ? 'Заявки и сделки' : 'Сделки по парам'}</h2>
+              {state.aiPartnerEnabled && state.matchFillBotActive && <p className="partnerStatus" role="status">
+                <Bot size={19}/>{state.matchFillBotName} · {{
+                  openai: 'Последний ход сделал ИИ',
+                  local_fallback: 'ИИ недоступен или ответ не подошёл. Ход сделан локально.',
+                  local_limit: 'Лимит запросов на раунд исчерпан. Ход сделан локально.'
+                }[bots?.aiPartner?.lastSource] || 'ИИ включён'}
+              </p>}
               {isMarketScenario ? <MarketTable market={state.market} /> : <PairTable pairs={state.pairs} />}
             </section>
             {state.history.length > 0 && <AnalyticsPanel history={state.history} settings={settings} />}
@@ -1942,7 +1977,9 @@ function TeacherApp({ state, error, setError }) {
               {state.phase === 'result' && <button className="primary" disabled={!canNext} onClick={() => ask('teacher_next_round', {}, finalRound ? 'Завершить игру?' : 'Следующий раунд?', finalRound ? 'Участники увидят финальные результаты.' : 'Участники получат новые условия и запустится таймер.', finalRound ? 'Завершить' : 'Начать раунд')}>
                 {state.roundNumber >= settings.roundsTotal ? 'Завершить игру' : 'Следующий раунд'}
               </button>}
-              {state.phase === 'lobby' && !canStart && !collecting && <p className="muted">Для старта нужны хотя бы два участника.</p>}
+              {state.phase === 'lobby' && !state.playerCount && !collecting && <p className="muted">
+                Ждём первого игрока. Для тренировки можно добавить пару ботов.
+              </p>}
               <button className="resetLink" onClick={() => ask('teacher_reset', {}, 'Сбросить игру?', 'Начнётся новое занятие. Сохранённые результаты останутся в архиве.', 'Да, сбросить', true)}><RotateCcw size={16}/> Сбросить игру</button>
             </div>
             {collecting && <p className="muted scenarioNote">Сначала закройте текущий шаг во вкладке «Опросы».</p>}
@@ -2074,8 +2111,8 @@ function ProductPulseTeacherPanel({ ask, pulse, phase, historyCount }) {
   const activeStep = pulse.activeStep;
   const expected = aggregates.expectedCount || 0;
   const canUseLobby = phase === 'lobby';
-  const canStartVote = canUseLobby && !activeStep && !locked[PRODUCT_PULSE_PRODUCT_VOTE];
-  const canStartSeller = canUseLobby && !activeStep && Boolean(pulse.selectedProduct) && !locked[PRODUCT_PULSE_SELLER_PRICE];
+  const canStartVote = canUseLobby && !activeStep && !locked[PRODUCT_PULSE_PRODUCT_VOTE] && !locked[PRODUCT_PULSE_SELLER_PRICE];
+  const canStartSeller = canUseLobby && !activeStep && !pulse.tiebreakRequired && Boolean(pulse.selectedProduct) && !locked[PRODUCT_PULSE_SELLER_PRICE];
   const canStartBuyer = canUseLobby && !activeStep && Boolean(pulse.selectedProduct) && locked[PRODUCT_PULSE_SELLER_PRICE] && !locked[PRODUCT_PULSE_BUYER_PRICE];
   const canShowVote = Boolean(locked[PRODUCT_PULSE_PRODUCT_VOTE]);
   const canShowPrice = Boolean(locked[PRODUCT_PULSE_BUYER_PRICE]);
@@ -2527,21 +2564,12 @@ function BotControlPanel({ ask, bots, phase }) {
   const normalizedPairs = Math.max(1, Math.min(maxPairs, Number(pairs) || 10));
   const canEditBots = phase === 'lobby';
   const hasBots = bots.botCount > 0;
-  const hasMatchFill = (bots.matchFillBotCount || 0) > 0;
-  const matchFillBotName = bots.matchFillBotName || 'Бот';
 
   return (
     <section className="panel botPanel">
-      {hasMatchFill && (
-        <div className="botNotice">
-          <strong>{matchFillBotName} добавлен</strong>
-          <p>Бот составит пару игроку и будет отвечать автоматически.</p>
-        </div>
-      )}
-
       <div className="botMetrics">
         <Stat label="Всего ботов" value={bots.botCount} />
-        <Stat label="Авто-боты" value={bots.matchFillBotCount || 0} />
+        <Stat label="Для пары" value={bots.matchFillBotCount || 0} />
         <Stat label="Тестовые" value={bots.testBotCount || 0} />
         <Stat label="Ходы" value={bots.pendingActions || 0} />
       </div>
@@ -2564,7 +2592,7 @@ function BotControlPanel({ ask, bots, phase }) {
         </button>
         <button
           className={bots.enabled ? 'warning active' : 'ghost'}
-          disabled={!hasBots}
+          disabled={!bots.testBotCount}
           onClick={() => socket.emit('teacher_bots_toggle', { enabled: !bots.enabled })}
         >
           {bots.enabled ? 'Автосделки вкл' : 'Автосделки'}
@@ -2957,7 +2985,7 @@ function DashboardResults({ state }) {
       <section className="dashboardSummary richDashboard">
         <header className="dashboardHero">
           <div>
-            <p className="eyebrow gameTitle">{scenarioName(state.scenario)}</p>
+            <p className="eyebrow gameTitle">{scenarioName(state.scenario)} · {state.productPulse?.selectedProduct?.label}</p>
             <h1>Итоги сессии</h1>
             <p className="dashboardSubline">
               Раундов — {analytics.rounds.length} · Игроков — {analytics.players.length} · Сделок — {analytics.completedDeals}
@@ -3297,7 +3325,7 @@ function ProductPulseDashboard({ pulse }) {
   const title = isPriceView
     ? 'Как рынок изменил цену?'
     : isVoteView
-      ? `Продукт занятия: ${selectedProduct.label}`
+      ? (pulse.tiebreakRequired ? 'Голоса разделились поровну' : `Товар занятия — ${selectedProduct.label}`)
       : pulse?.activeStep
         ? productPulseStepTitle(pulse.activeStep)
         : 'Продукт занятия';
@@ -3332,12 +3360,14 @@ function ProductPulseDashboard({ pulse }) {
                 ))}
               </div>
             </section>
-            <section className="productWinnerPanel">
+            {pulse.tiebreakRequired ? <section className="productWinnerPanel">
+              <strong>Ждём выбора ведущего</strong>
+            </section> : <section className="productWinnerPanel">
               <p className="eyebrow">Сегодня торгуем</p>
               <ProductImage product={selectedProduct} className="productWinnerImage" />
               <strong>{selectedProduct.label}</strong>
               <span>Выбранный товар будет использоваться в вопросах цены и обсуждении сделок.</span>
-            </section>
+            </section>}
           </div>
         ) : isPriceView ? (
           <div className="productDashboardGrid prices">
@@ -3500,7 +3530,7 @@ function DashboardApp({ state }) {
           <h1>Купи-продай</h1>
           <p>Подтвердите профиль на планшете, чтобы войти в игру.</p>
         </div>
-        <img src={marketArt} alt=""/>
+        {!state ? <img src={marketArt} alt=""/> : <ProductBadge pulse={state.productPulse}/>}
       </section>
       <section className="stageNumbers">
         <Stat label="Игроки" value={state?.humanPlayerCount ?? '—'}/>
@@ -3514,7 +3544,10 @@ function DashboardApp({ state }) {
     const {settledPairs,completedPairs,totalPairs,activeBuyers,activeSellers} = state.progress;
     return <main className="stageView">
       <div className="stageMark"><Radio/> {scenarioName(state.scenario)} · Раунд {state.roundNumber} из {state.settings.roundsTotal}</div>
-      <div className="bigTime"><TeacherClock state={state}/></div>
+      <div className="stageTrade">
+        <div className="bigTime"><TeacherClock state={state}/></div>
+        <ProductBadge pulse={state.productPulse}/>
+      </div>
       <section className="stageNumbers">
         {isMarketScenario ? <>
           <Stat label="Покупатели на рынке" value={activeBuyers}/>
@@ -3529,7 +3562,7 @@ function DashboardApp({ state }) {
   }
 
   if (state.scenario.training || state.dashboardAnalyticsView !== 'advanced') {
-    return <RoundProjection state={state} scenario={scenarioName(state.scenario)}/>;
+    return <RoundProjection state={state} scenario={scenarioName(state.scenario)} product={<ProductBadge pulse={state.productPulse}/>}/>;
   }
   return <DashboardResults state={state}/>;
 }

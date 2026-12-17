@@ -2,9 +2,11 @@ export function teacherModel() {
   return process.env.OPENAI_MODEL_STANDARD?.trim() || process.env.OPENAI_MODEL?.trim() || 'gpt-6.1-terra';
 }
 
-export function surveyModel() {
+export function fastModel() {
   return process.env.OPENAI_MODEL_FAST?.trim() || process.env.OPENAI_MODEL?.trim() || 'gpt-6-luna';
 }
+
+export const surveyModel = fastModel;
 
 // Keep the short output budgets for the answer itself. Other model overrides
 // may not support this parameter.

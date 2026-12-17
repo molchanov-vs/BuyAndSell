@@ -49,6 +49,8 @@ export function createBuyAndSellTracking({buildId='development'}) {
     const sid=next.session.id;
     const event=(type,data={},actor=null)=>batch.events.push({id:randomUUID(),sessionId:sid,roundId:next.currentRound,participationId:next.members[actor]?.id??null,at,data:{type,source:'server',sequence:++next.sequence,...data}});
     for(const p of Object.values(after.players)) {
+      // Lobby bots may leave before the round starts and never participate.
+      if(p.isBot && after.phase==='lobby') continue;
       if(!next.members[p.id]) {
         const member={id:randomUUID(),sessionId:sid,participantId:p.isBot?null:p.id,isBot:Boolean(p.isBot),joinedAt:at,
           data:{language:'ru',bot_kind:p.botType??null,bot_strategy:p.botProfile??null}};
@@ -96,6 +98,10 @@ export function createBuyAndSellTracking({buildId='development'}) {
       };
       if(['submitOffer','postMarketOffer'].includes(call.method)) data.price=Number.isFinite(Number(call.args[1]))?Number(call.args[1]):null;
       if(call.method==='acceptMarketOffer') data.offer_id=before.round?.offers?.find(o=>o.id===call.args[1])?.id??null;
+      if(command.type==='ai_partner_move') {
+        data.bot_decision_source=command.source;
+        data.bot_model=command.model;
+      }
       if(survey) {
         const response=call.result?.response;
         // Only selections accepted by the engine enter research records.
@@ -160,6 +166,7 @@ export function createBuyAndSellTracking({buildId='development'}) {
     if(after.phase==='game_over'){next.session.status='completed';next.session.endedAt=at;}
     // Window identity changes when the actionable offer or survey step changes.
     for(const actor of Object.keys(after.players)) {
+      if(!next.members[actor]) continue;
       const pair=after.round?.pairs?.find(p=>p.buyerId===actor||p.sellerId===actor);
       const market=after.round?.participants?.find(p=>p.playerId===actor);
       const sig=JSON.stringify([next.currentRound,after.phase,pair?.currentOffer?.id,pair?.offers?.length,market?.activeOfferId,market?.status,after.productPulse?.activeStep,after.productPulse?.startedAt,after.marketPulse?.activePhase,after.marketPulse?.activeStep,after.marketPulse?.startedAt]);

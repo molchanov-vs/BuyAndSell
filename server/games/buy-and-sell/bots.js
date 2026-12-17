@@ -60,6 +60,7 @@ function formatAction({ type, pairNumber, playerName: name, price, accepted }) {
 
 export function createBuyAndSellBotController({
   game,
+  aiPartner,
   onStateChange = () => {},
   onLog = () => {},
   random = Math.random,
@@ -97,8 +98,8 @@ export function createBuyAndSellBotController({
 
   function shouldBotAct(playerId, state = currentState()) {
     if (!playerId || !isBotPlayer(playerId, state)) return false;
-    if (enabled) return true;
-    return playerById(state.players || [], playerId)?.botType === MATCH_FILL_BOT_TYPE;
+    const partner = playerById(state.players || [], playerId)?.botType === MATCH_FILL_BOT_TYPE;
+    return partner ? !state.aiPartnerEnabled : enabled;
   }
 
   function botTypeCounts(state = currentState()) {
@@ -191,7 +192,9 @@ export function createBuyAndSellBotController({
     }
 
     clearScheduledActions();
-    const ids = currentBotPlayers(state).map((player) => player.id);
+    const ids = currentBotPlayers(state)
+      .filter((player) => player.botType !== MATCH_FILL_BOT_TYPE)
+      .map((player) => player.id);
     const result = game.removePlayers(ids);
     if (!result.error) {
       botPlayerIds.clear();
@@ -415,6 +418,7 @@ export function createBuyAndSellBotController({
   function handleStateChanged() {
     const state = currentState();
     const bots = currentBotPlayers(state);
+    aiPartner?.update(state);
     const hasAutoMatchFillBot = bots.some((player) => player.botType === MATCH_FILL_BOT_TYPE);
 
     if (!enabled && !hasAutoMatchFillBot) {
@@ -468,6 +472,7 @@ export function createBuyAndSellBotController({
   }
 
   function resetRuntime() {
+    aiPartner?.cancel();
     clearScheduledActions();
     botPlayerIds.clear();
     lastAction = null;
@@ -481,6 +486,7 @@ export function createBuyAndSellBotController({
     const counts = botTypeCounts();
     return {
       enabled,
+      aiPartner: aiPartner?.status(),
       autoAdvance,
       targetPairs,
       targetPlayers: targetPairs * 2,

@@ -29,7 +29,7 @@ export function TrainingReview({pair, feedback, final, product}) {
     <aside className="reviewRecord">
       <div className="reviewRole"><Role/>{buyer ? 'Ты покупатель' : 'Ты продавец'}</div>
       <h1>{deal ? 'Цена сделки — ' + deal.price : 'Без сделки'}</h1>
-      {product && <p>{product}</p>}
+      {product}
       {deal ? <p>{feedback.privateLabel} — {feedback.privateValue}</p> : <>
         <p>{feedback.reason}</p>
         {pair.firstOffer && <p>Предложили {pair.firstOffer.price}</p>}
@@ -103,7 +103,7 @@ function PairComparison({pairs}) {
   </div>;
 }
 
-export function RoundProjection({state, scenario}) {
+export function RoundProjection({state, scenario, product}) {
   const result = state.round?.result ?? state.history.at(-1);
   if (!result) return null;
   const {order, training} = state.scenario;
@@ -123,7 +123,7 @@ export function RoundProjection({state, scenario}) {
     detailValue = completedPairs ? total : offered;
   }
   return <main className="stageView roundProjection">
-    <div className="stageMark"><ChartColumn/>{scenario} · {state.phase === 'game_over' ? 'Финал · ' : ''}Раунд {result.roundNumber} из {state.settings.roundsTotal}</div>
+    <div className="stageMark"><ChartColumn/>{scenario} · {state.phase === 'game_over' ? 'Финал · ' : ''}Раунд {result.roundNumber} из {state.settings.roundsTotal}{product}</div>
     <header>
       <h1>{heading}</h1>
       <div>{detail} {(!single || detailValue != null) && <b>{number(detailValue)}</b>}

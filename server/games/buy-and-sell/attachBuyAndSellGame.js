@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { createCoordinator, getSessionToken, getTeacherToken } from '@decisionlab/platform';
 import { createBuyAndSellGame, PHASES } from './engine.js';
+import { createAiPartner } from './aiPartner.js';
 import { createBuyAndSellBotController } from './bots.js';
 import { createBuyAndSellTracking } from './tracking.js';
 import { generateAiInsights } from '../../platform/aiInsights.js';
 import { moderateMarketPulseText } from '../../platform/marketPulseModeration.js';
 
 const uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value);
-export function attachBuyAndSellGame(io, platform) {
+export function attachBuyAndSellGame(io, platform, partnerOptions) {
   const engine=createBuyAndSellGame();
   const adapter=createBuyAndSellTracking({buildId:platform.buildId});
   const students=new Map(), teachers=new Set(), dashboards=new Set();
@@ -34,10 +35,11 @@ export function attachBuyAndSellGame(io, platform) {
   }
   function publish() {
     if(closed)return;
+    if(coordinator.status().paused)aiPartner.cancel();
+    else bots?.handleStateChanged();
     for(const id of teachers)io.to(id).emit('state',stateFor('teacher'));
     for(const id of dashboards)io.to(id).emit('state',stateFor('dashboard'));
     for(const [id,actor] of students)io.to(id).emit('state',stateFor('player',actor));
-    if(!coordinator.status().paused)bots?.handleStateChanged();
     if(teachers.size&&['result','game_over'].includes(engine.snapshot().phase))requestInsights().catch(()=>{});
   }
   async function requestInsights(target=null,force=false) {
@@ -60,7 +62,8 @@ export function attachBuyAndSellGame(io, platform) {
     const calls=[];
     return coordinator.execute({...command,calls},()=>{recording=calls;try{return fn();}finally{recording=null;}},onCommit,authorize);
   }
-  bots=createBuyAndSellBotController({game,onStateChange:()=>{},onLog:()=>{},
+  const aiPartner=createAiPartner({...partnerOptions,game,commit:run});
+  bots=createBuyAndSellBotController({game,aiPartner,onStateChange:()=>{},onLog:()=>{},
     setTimer:(fn,ms)=>setTimeout(()=>coordinator.defer(()=>run({type:'bot_tick'},()=>{fn();}).catch(()=>{})),ms)});
   const tick=setInterval(()=>{
     if(closed||coordinator.status().paused)return;
@@ -140,6 +143,7 @@ export function attachBuyAndSellGame(io, platform) {
       teacher_start:()=>game.start(),teacher_finish_round:()=>game.finishRound('teacher'),teacher_toggle_pause:()=>game.togglePause(),
       teacher_set_pause:p=>game.setPause(p.paused),teacher_next_round:()=>game.nextRound(),
       teacher_reset:()=>{game.reset();return {ok:true};},
+      teacher_partner_ai:p=>p.enabled&&!aiPartner.available?{error:'ИИ недоступен. Проверьте настройку OpenAI на сервере.'}:game.setAiPartner(p.enabled),
       teacher_bots_add:p=>{const r=bots.addBots({pairs:p.pairs});if(r.ok)bots.setEnabled(true);return r;},
       teacher_bots_clear:()=>bots.clearBots(),teacher_bots_toggle:p=>bots.setEnabled(p.enabled),teacher_bots_auto_advance:p=>bots.setAutoAdvance(p.enabled),
     };

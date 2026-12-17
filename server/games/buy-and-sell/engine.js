@@ -88,12 +88,12 @@ const BOT_TYPES = {
 
 const BOT_PROFILES = {
   FAIR_MIDPOINT: 'fair_midpoint',
+  AI_PARTNER: 'ai_partner_v1',
   RANDOM_VALID: 'random_valid',
   SCRIPTED: 'scripted',
   PASSIVE: 'passive'
 };
 
-const MATCH_FILL_BOT_ID = 'match-fill-bot-01';
 const BOT_NAME_POOL_VERSION = 'cyprus-1';
 const BOT_NAME_BASE_POOL = [
   'Akamas', 'Troodos', 'Paphos', 'Larnaca', 'Limassol', 'Nicosia',
@@ -383,6 +383,7 @@ function normalizeProductOption(option) {
   return {
     id: cleanSurveyText(option?.id, 48),
     label,
+    unit: cleanSurveyText(option?.unit, 32),
     imageUrl: cleanSurveyText(option?.imageUrl, 180),
     imageAlt: cleanSurveyText(option?.imageAlt || label, 80)
   };
@@ -457,8 +458,8 @@ function createInitialProductPulseState() {
     activeStep: null,
     startedAt: null,
     dashboardView: null,
-    selectedProductId: null,
-    selectedProductLabel: null,
+    selectedProductId: PRODUCT_PULSE_CONFIG.defaultProductId,
+    selectedProductLabel: PRODUCT_PULSE_PRODUCT_LABELS.get(PRODUCT_PULSE_CONFIG.defaultProductId),
     tiebreakRequired: false,
     tiebreakProductIds: [],
     tiebreakMethod: 'none',
@@ -960,6 +961,7 @@ function createInitialState(
     players: {},
     playerOrder: [],
     usedBotNameBases: [],
+    aiPartnerEnabled: false,
     roundNumber: 0,
     round: null,
     history: [],
@@ -2027,10 +2029,6 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     return Object.values(state.players).find((player) => player.botType === BOT_TYPES.MATCH_FILL) || null;
   }
 
-  function nonMatchBotCount() {
-    return Object.values(state.players).filter((player) => player.isBot && player.botType !== BOT_TYPES.MATCH_FILL).length;
-  }
-
   function classroomHumanCount() {
     return Object.values(state.players).filter((player) => !player.isBot).length;
   }
@@ -2045,53 +2043,29 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     }
   }
 
-  function removeMatchFillBot(reason = 'human_player_joined') {
+  function setAiPartner(enabled) {
+    if (state.phase !== PHASES.LOBBY) return { error: 'Управление ботом можно менять только в лобби.' };
+    if (typeof enabled !== 'boolean') return { error: 'Выберите режим управления ботом.' };
+    state.aiPartnerEnabled = enabled;
     const bot = matchFillBot();
-    if (!bot) return { removed: false };
-    if (state.phase === PHASES.DECISION) {
-      bot.botRemovalPending = true;
-      bot.botRemovalReason = reason;
-      return { removed: false, pending: true, botId: bot.id, reason };
-    }
-    delete state.players[bot.id];
-    state.playerOrder = state.playerOrder.filter((playerId) => playerId !== bot.id);
-    return { removed: true, botId: bot.id, reason };
+    if (bot) bot.botProfile = enabled ? BOT_PROFILES.AI_PARTNER : BOT_PROFILES.FAIR_MIDPOINT;
+    return { ok: true };
   }
 
-  function syncMatchFillBot(reason = 'sync') {
-    const scenario = activeScenario();
+  function syncMatchFillBot() {
+    if (state.phase !== PHASES.LOBBY || state.playerOrder.length % 2 === 0) return;
     const bot = matchFillBot();
-    const hasManualBots = nonMatchBotCount() > 0;
-    const humanCount = classroomHumanCount();
-    const shouldUseMatchFill = !scenario.market && !hasManualBots && humanCount > 0 && humanCount % 2 === 1;
-
-    if (!shouldUseMatchFill) {
-      return removeMatchFillBot(humanCount % 2 === 0 ? 'human_player_joined' : reason);
-    }
-
     if (bot) {
-      bot.connected = true;
-      bot.botRemovalPending = false;
-      bot.botRemovalReason = null;
-      return { created: false, existing: true, botId: bot.id };
+      delete state.players[bot.id];
+      state.playerOrder = state.playerOrder.filter(id => id !== bot.id);
+      return;
     }
-
-    if (state.phase === PHASES.DECISION) return { created: false, skipped: true, reason: 'round_in_progress' };
-
-    const botNameBase = nextAvailableBotNameBase();
-
-    const player = makePlayer(botDisplayNameFromBase(botNameBase), MATCH_FILL_BOT_ID, {
+    addOrReconnectPlayer({
       isBot: true,
       botType: BOT_TYPES.MATCH_FILL,
-      botProfile: BOT_PROFILES.FAIR_MIDPOINT,
-      botGenerationReason: 'odd_player_count',
-      botNameBase
+      botProfile: state.aiPartnerEnabled ? BOT_PROFILES.AI_PARTNER : BOT_PROFILES.FAIR_MIDPOINT,
+      botGenerationReason: 'odd_player_count'
     });
-    player.botCreatedAt = now();
-    state.players[player.id] = player;
-    state.playerOrder.push(player.id);
-    state.usedBotNameBases.push(player.botNameBase);
-    return { created: true, botId: player.id, reason: 'odd_player_count' };
   }
 
   function logContext() {
@@ -2117,7 +2091,6 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       existing.connected = true;
       if (isBot && botType) existing.botType = botType;
       if (isBot && botProfile) existing.botProfile = botProfile;
-      if (!isBot) syncMatchFillBot('human_player_joined');
       return { player: existing, reconnected: true };
     }
 
@@ -2141,9 +2114,10 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     });
     state.players[player.id] = player;
     state.playerOrder.push(player.id);
+    // Training bots arrive in pairs. Don't replace the partner halfway through a batch.
     if (player.isBot) state.usedBotNameBases.push(player.botNameBase);
-    const botSync = syncMatchFillBot(isBot ? 'facilitator_manual' : 'odd_player_count');
-    return { player, reconnected: false, botSync };
+    else syncMatchFillBot();
+    return { player, reconnected: false };
   }
 
   function removePlayers(playerIds = []) {
@@ -2160,8 +2134,8 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       }
     }
     state.playerOrder = state.playerOrder.filter((playerId) => !requestedIds.has(playerId));
-    const botSync = syncMatchFillBot('player_removed');
-    return { ok: true, removedPlayerIds, removedCount: removedPlayerIds.length, botSync };
+    syncMatchFillBot();
+    return { ok: true, removedPlayerIds, removedCount: removedPlayerIds.length };
   }
 
   function markDisconnected(playerId) {
@@ -2209,7 +2183,10 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     if (state.productPulse.activeStep) return { error: 'Сначала закройте текущий шаг выбора продукта.' };
     if (state.marketPulse.activeStep) return { error: 'Сначала закройте текущий мини-опрос.' };
     if (state.productPulse.lockedSteps?.[step]) return { error: 'Этот шаг уже закрыт.' };
-    if (step !== PRODUCT_PULSE_STEPS.PRODUCT_VOTE && !state.productPulse.selectedProductId) {
+    if (step === PRODUCT_PULSE_STEPS.PRODUCT_VOTE && state.productPulse.lockedSteps[PRODUCT_PULSE_STEPS.SELLER_PRICE]) {
+      return { error: 'Цены уже собраны для текущего товара.' };
+    }
+    if (step !== PRODUCT_PULSE_STEPS.PRODUCT_VOTE && (!state.productPulse.selectedProductId || state.productPulse.tiebreakRequired)) {
       return { error: 'Сначала выберите продукт занятия.' };
     }
     if (
@@ -2319,6 +2296,9 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
 
   function selectProductPulseProduct(productId) {
     if (!state.productPulse.enabled) return { error: 'Выбор продукта отключен для занятия.' };
+    if (state.phase !== PHASES.LOBBY || state.productPulse.activeStep || state.productPulse.lockedSteps[PRODUCT_PULSE_STEPS.SELLER_PRICE]) {
+      return { error: 'Товар можно выбрать в лобби до опроса о ценах.' };
+    }
     return updateSelectedProduct(productId, 'facilitator_choice');
   }
 
@@ -2743,7 +2723,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       resetRoundPlayer(player);
       resetPlayerSessionProgress(player);
     }
-    syncMatchFillBot('scenario_changed');
+    syncMatchFillBot();
     return { ok: true, scenario: publicScenario(scenario), settings: state.settings };
   }
 
@@ -2775,7 +2755,8 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
 
   function start() {
     if (state.phase !== PHASES.LOBBY) return { error: 'Сценарий уже запущен.' };
-    syncMatchFillBot('start_round');
+    syncMatchFillBot();
+    if (state.playerOrder.length % 2 !== 0) return { error: 'Не удалось подобрать бота для пары.' };
     if (state.playerOrder.length < 2) return { error: 'Для сценария нужна хотя бы одна пара игроков.' };
     if (state.productPulse.activeStep) return { error: 'Сначала закройте текущий шаг выбора продукта.' };
 
@@ -3182,7 +3163,6 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     state.timerEndsAt = null;
     state.isPaused = false;
     state.pausedRemainingMs = null;
-    syncMatchFillBot('round_finished');
     return { ok: true, result };
   }
 
@@ -3191,11 +3171,9 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     updateDashboardView(DASHBOARD_VIEWS.SUMMARY);
     if (state.roundNumber >= state.settings.roundsTotal) {
       state.phase = PHASES.GAME_OVER;
-      syncMatchFillBot('scenario_finished');
       return { ok: true, gameOver: true };
     }
 
-    syncMatchFillBot('next_round');
     const previousRound = state.round;
     state.roundNumber += 1;
     const scenario = activeScenario();
@@ -3558,6 +3536,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       humanPlayerCount: classroomHumanCount(),
       botCount: Object.values(state.players).filter((player) => player.isBot).length,
       matchFillBotActive: Boolean(matchFillBot()),
+      aiPartnerEnabled: state.aiPartnerEnabled,
       matchFillBotName: matchFillBot()?.botDisplayName || matchFillBot()?.name || null,
       connectedCount: Object.values(state.players).filter((player) => player.connected).length,
       isPaused: state.isPaused,
@@ -3704,10 +3683,14 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
 
   return {
     snapshot: () => structuredClone(state),
-    restore: (snapshot) => { state = structuredClone(snapshot); },
+    restore: (snapshot) => {
+      state = structuredClone(snapshot);
+      syncMatchFillBot();
+    },
     acceptOffer,
     acceptMarketOffer,
     addOrReconnectPlayer,
+    setAiPartner,
     applyMarketPulseModeration,
     closeMarketPulse,
     finishRound,

@@ -230,6 +230,41 @@ test('market pulse publishes moderated and facilitator approved custom text with
   assert.equal(JSON.stringify(dashboardPulse).includes('Борис'), false);
 });
 
+test('one Kinder bar is the default lot across all trading scenarios and after reset', () => {
+  const game = createBuyAndSellGame();
+  const player = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const product = game.publicStateForTeacher().productPulse.selectedProduct;
+  assert.equal(product.id, 'kinder');
+  assert.equal(product.label, 'Kinder');
+  assert.equal(product.unit, 'батончик');
+  assert.equal(product.imageUrl, '/media/products/kinder_choco_bar.jpeg');
+  for (const id of ['scenario-1', 'scenario-2', 'scenario-3', 'scenario-4', 'digital-market']) {
+    assert.equal(game.selectScenario(id).ok, true);
+    assert.deepEqual(game.publicStateForDashboard().productPulse.selectedProduct, product);
+    assert.deepEqual(game.publicStateForPlayer(player.id).productPulse.selectedProduct, product);
+  }
+  game.selectProductPulseProduct('apple');
+  assert.equal(game.publicStateForPlayer(player.id).productPulse.selectedProduct.id, 'apple');
+  game.reset();
+  assert.deepEqual(game.publicStateForTeacher().productPulse.selectedProduct, product);
+});
+
+test('the class can estimate the price of Kinder without a vote and trade that same product', () => {
+  const game = createBuyAndSellGame();
+  const player = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  assert.equal(game.startProductPriceQuestion(PRODUCT_PULSE_STEPS.SELLER_PRICE).ok, true);
+  assert.equal(game.submitProductPulseResponse(player.id, { price: 65 }).ok, true);
+  game.closeProductPulseStep();
+  assert.ok(game.startProductVote().error);
+  assert.ok(game.selectProductPulseProduct('apple').error);
+  assert.equal(game.startProductPriceQuestion(PRODUCT_PULSE_STEPS.BUYER_PRICE).ok, true);
+  game.closeProductPulseStep();
+  assert.equal(game.start().ok, true);
+  assert.equal(game.publicStateForPlayer(player.id).productPulse.selectedProduct.id, 'kinder');
+  game.finishRound('teacher');
+  assert.equal(game.publicStateForDashboard().productPulse.selectedProduct.id, 'kinder');
+});
+
 test('product pulse stores votes privately and auto-selects the leading product', () => {
   const game = createBuyAndSellGame({ now: () => 3_000 });
   const anya = game.addOrReconnectPlayer({ name: 'Аня' }).player;
@@ -310,31 +345,29 @@ test('product pulse compares initial price expectations with actual deal prices'
   assert.equal(pulse.aggregates.dealPriceStats.count, 1);
 });
 
-test('match fill bot is created and removed automatically in lobby', () => {
+test('lobby adds and removes one automatic partner without replacing it on reconnect', () => {
   const game = createBuyAndSellGame();
+  assert.ok(game.start().error);
   const anya = game.addOrReconnectPlayer({ name: 'Аня' }).player;
-  let teacherState = game.publicStateForTeacher();
-  const matchBot = teacherState.players.find((player) => player.botType === 'match_fill_bot');
+  const initial = game.publicStateForTeacher();
+  const bot = initial.players.find(p => p.botType === 'match_fill_bot');
+  assert.equal(initial.playerCount, 2);
+  assert.equal(initial.humanPlayerCount, 1);
+  assert.equal(bot.name, 'AkamasBot');
+  assert.equal(bot.botNameBase, 'Akamas');
+  assert.equal(bot.botDisplayName, bot.name);
+  assert.equal(bot.virtualLabel, bot.name);
+  assert.equal(bot.botGenerationReason, 'odd_player_count');
 
-  assert.equal(teacherState.humanPlayerCount, 1);
-  assert.equal(teacherState.matchFillBotActive, true);
-  assert.equal(matchBot.name, 'AkamasBot');
-  assert.equal(matchBot.botNameBase, 'Akamas');
-  assert.equal(matchBot.botDisplayName, 'AkamasBot');
-  assert.equal(matchBot.virtualLabel, 'AkamasBot');
-
+  game.markDisconnected(anya.id);
+  game.addOrReconnectPlayer({ playerId: anya.id });
+  assert.equal(game.publicStateForTeacher().players.find(p => p.isBot).id, bot.id);
   const boris = game.addOrReconnectPlayer({ name: 'Борис' }).player;
-  teacherState = game.publicStateForTeacher();
-  assert.equal(teacherState.humanPlayerCount, 2);
-  assert.equal(teacherState.matchFillBotActive, false);
-  assert.equal(teacherState.players.some((player) => player.botType === 'match_fill_bot'), false);
-  assert.equal(teacherState.players.some((player) => player.id === anya.id), true);
-  assert.equal(teacherState.players.some((player) => player.id === boris.id), true);
-
+  assert.deepEqual(game.publicStateForTeacher().players.map(p => p.id), [anya.id, boris.id]);
   assert.equal(game.removePlayers([boris.id]).ok, true);
-  teacherState = game.publicStateForTeacher();
-  const nextMatchBot = teacherState.players.find((player) => player.botType === 'match_fill_bot');
-  assert.equal(nextMatchBot.name, 'TroodosBot');
+  assert.equal(game.publicStateForTeacher().matchFillBotName, 'TroodosBot');
+  game.removePlayers([anya.id]);
+  assert.equal(game.publicStateForTeacher().playerCount, 0);
 });
 
 test('match fill bot is visible to partner and acts without enabling test bots', () => {
@@ -374,15 +407,51 @@ test('match fill bot is visible to partner and acts without enabling test bots',
   assert.equal(game.publicStateForPlayer(botPlayer.id).me.lastResult.dealSuccess, true);
 });
 
-test('match fill bot is not created for the digital market scenario', () => {
-  const game = createBuyAndSellGame();
-  assert.equal(game.selectScenario('digital-market').ok, true);
-  game.addOrReconnectPlayer({ name: 'Аня' });
+test('all scenarios automatically balance odd groups including the digital market', () => {
+  for (const scenarioId of ['scenario-1', 'scenario-2', 'scenario-3', 'scenario-4', 'digital-market']) {
+    const game = createBuyAndSellGame();
+    assert.equal(game.selectScenario(scenarioId).ok, true);
+    for (const name of ['Аня', 'Борис', 'Вера']) game.addOrReconnectPlayer({ name });
+    const lobby = game.publicStateForTeacher();
+    assert.equal(lobby.playerCount, 4);
+    assert.equal(lobby.botCount, 1);
+    assert.equal(lobby.matchFillBotActive, true);
+    assert.equal(game.start().ok, true);
+    const state = game.publicStateForTeacher();
+    if (state.scenario.market) {
+      assert.equal(state.market.participants.filter(p => p.role === 'buyer').length, 2);
+      assert.equal(state.market.participants.filter(p => p.role === 'seller').length, 2);
+    } else {
+      assert.equal(state.pairs.length, 2);
+      assert.equal(state.progress.unpairedCount, 0);
+    }
+  }
+});
 
-  const teacherState = game.publicStateForTeacher();
-  assert.equal(teacherState.humanPlayerCount, 1);
-  assert.equal(teacherState.matchFillBotActive, false);
-  assert.equal(teacherState.players.some((player) => player.botType === 'match_fill_bot'), false);
+test('one player with six test bots gets four pairs automatically in all five rounds', () => {
+  const game = createBuyAndSellGame();
+  const bots = createBuyAndSellBotController({ game });
+  const human = game.addOrReconnectPlayer({ name: 'Аня' }).player;
+  const botId = game.publicStateForTeacher().players.find(p => p.isBot).id;
+  assert.equal(bots.addBots({ pairs: 3 }).addedCount, 6);
+  assert.equal(bots.publicState().matchFillBotCount, 1);
+  assert.equal(bots.clearBots().removedCount, 6);
+  assert.equal(game.publicStateForTeacher().players.find(p => p.isBot).id, botId);
+  assert.equal(bots.addBots({ pairs: 3 }).addedCount, 6);
+  assert.equal(game.publicStateForTeacher().playerCount, 8);
+  game.updateSettings({ roundsTotal: 5 });
+  assert.equal(game.start().ok, true);
+  assert.ok(game.removePlayers([botId]).error);
+  for (let round = 1; round <= 5; round++) {
+    const state = game.publicStateForTeacher();
+    assert.equal(state.roundNumber, round);
+    assert.equal(state.pairs.length, 4);
+    assert.equal(state.progress.unpairedCount, 0);
+    assert.equal(new Set(state.pairs.flatMap(p => [p.buyer.id, p.seller.id])).size, 8);
+    assert.ok(game.publicStateForPlayer(human.id).me.partner.isBot);
+    assert.equal(game.finishRound('teacher').ok, true);
+    assert.equal(game.nextRound().ok, true);
+  }
 });
 
 test('starts scenario 1 by assigning buyer seller pairs with open data', () => {
@@ -607,7 +676,7 @@ test('odd player gets match fill partner for the training round', () => {
   game.addOrReconnectPlayer({ name: 'Аня' });
   game.addOrReconnectPlayer({ name: 'Борис' });
   const extra = game.addOrReconnectPlayer({ name: 'Вера' }).player;
-  game.start();
+  assert.equal(game.start().ok, true);
 
   const extraState = game.publicStateForPlayer(extra.id);
   assert.equal(extraState.me.partner.isBot, true);
@@ -907,7 +976,7 @@ test('bot controller seeds 10 buy/sell pairs for simulation', () => {
   assert.equal(teacherState.pairs.every((pair) => pair.buyer.isBot && pair.seller.isBot), true);
 });
 
-test('all 20 test bots can join after an automatic partner leaves the lobby', () => {
+test('all 20 test bots can join after a new player replaces the automatic partner', () => {
   const game = createBuyAndSellGame();
   const bots = createBuyAndSellBotController({ game });
   game.addOrReconnectPlayer({ name: 'Аня' });

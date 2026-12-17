@@ -9,8 +9,8 @@ import { researchId, csv } from '@decisionlab/platform/server/tracking/store.js'
 const key=Buffer.alloc(32,19);
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function until(fn){for(let i=0;i<150;i++){if(fn())return;await pause(20);}throw new Error('Condition timed out');}
-async function fixture(t){
-  const runtime=await createGameServer({databaseOptions:{url:'',directory:'memory://'},accessKey:key,teacherPassword:'test-secret',serverId:randomUUID()});
+async function fixture(t,aiPartner={apiKey:''}){
+  const runtime=await createGameServer({aiPartner,databaseOptions:{url:'',directory:'memory://'},accessKey:key,teacherPassword:'test-secret',serverId:randomUUID()});
   await runtime.listen(0,'127.0.0.1');const base=`http://127.0.0.1:${runtime.server.address().port}`;
   const sockets=[];
   t.after(async()=>{for(const s of sockets)s.disconnect();await runtime.game.coordinator.idle();await runtime.close();});
@@ -188,6 +188,8 @@ test('market replacements and matching persist without raw player identifiers',a
   assert.deepEqual(actions.map(a=>a.type),['postMarketOffer','postMarketOffer','acceptMarketOffer']);
   assert.equal(actions[2].offer_id,actions[1].offer_id);
   const rows=await f.runtime.platform.tracking.exportRows(sid);
+  assert.equal(rows.length,2);
+  assert.ok(rows.every(r=>!r.is_bot));
   assert.equal(new Set(rows.map(r=>r.deal_id)).size,1);assert.ok(rows.every(r=>r.round_result>=0));
 });
 
@@ -240,4 +242,68 @@ test('resolved rules stay frozen and totals accumulate across rounds',async t=>{
   await f.command(teacher.socket,'teacher_settings',{buyerMax:120});
   const after=await f.runtime.platform.tracking.exportRows(sid);
   assert.deepEqual(after.map(r=>r.effective_rules),before.map(r=>r.effective_rules));
+});
+
+test('one player joining six test bots gets a fourth pair without teacher intervention', async t=>{
+  const f=await fixture(t);
+  const {socket}=await f.teacher();
+  assert.equal((await f.command(socket,'teacher_bots_add',{pairs:3})).response.ok,true);
+  await until(()=>socket.state.playerCount===6);
+  assert.equal(socket.state.matchFillBotActive,false);
+  const player=await f.connect((await f.register()).cookie);
+  await until(()=>socket.state.humanPlayerCount===1);
+  assert.equal(socket.state.playerCount,8);
+  assert.equal(socket.state.bots.matchFillBotCount,1);
+  assert.equal(socket.state.bots.testBotCount,6);
+  assert.equal((await f.command(socket,'teacher_start')).response.ok,true);
+  await until(()=>player.state.phase==='decision');
+  assert.ok(player.state.me.partner.isBot);
+  assert.equal(socket.state.pairs.length,4);
+  const rows=await f.runtime.platform.tracking.exportRows(f.runtime.game.adapter.context().session_id);
+  assert.equal(rows.length,8);
+  assert.equal(rows.filter(r=>r.is_bot).length,7);
+  assert.equal(rows.filter(r=>r.bot_kind==='match_fill_bot').length,1);
+});
+
+test('teacher can opt in to one AI partner, exported actions distinguish the model and local fallback', async t=>{
+  let calls=0;
+  const f=await fixture(t,{apiKey:'test-only',model:'test-fast',delayMs:5,fetchImpl:async()=>{
+    calls++;
+    if(calls>1)return {ok:false};
+    return {ok:true,json:async()=>({status:'completed',output:[{content:[{type:'output_text',text:'{"action":"accept","price":null}'}]}]})};
+  }});
+  const {socket}=await f.teacher();
+  const player=await f.connect((await f.register()).cookie);
+  await until(()=>socket.state.matchFillBotActive);
+  assert.equal(socket.state.aiPartnerEnabled,false);
+  assert.ok((await f.command(player,'teacher_partner_ai',{enabled:true})).response.error);
+  assert.equal((await f.command(socket,'teacher_partner_ai',{enabled:true})).response.ok,true);
+  await until(()=>socket.state.aiPartnerEnabled);
+  assert.equal(calls,0);
+  assert.equal((await f.command(socket,'teacher_start')).response.ok,true);
+  await until(()=>player.state.phase==='decision');
+  assert.ok((await f.command(socket,'teacher_partner_ai',{enabled:false})).response.error);
+  await f.command(player,'offer_price',{price:80});
+  await until(()=>socket.state.phase==='result');
+  assert.equal(socket.state.bots.aiPartner.lastSource,'openai');
+  await f.command(socket,'teacher_next_round');
+  await until(()=>socket.state.bots.aiPartner.lastSource==='local_fallback');
+  const sid=f.runtime.game.adapter.context().session_id;
+  const rows=(await f.runtime.platform.tracking.exportRows(sid,'actions')).filter(r=>r.is_bot);
+  assert.deepEqual(rows.map(r=>r.bot_decision_source),['openai','local_fallback']);
+  assert.ok(rows.every(r=>r.bot_model==='test-fast'&&r.bot_strategy==='ai_partner_v1'));
+  assert.equal(calls,2);
+});
+
+test('without an API key the teacher sees local mode and the game can still start', async t=>{
+  const f=await fixture(t);
+  const {socket}=await f.teacher();
+  assert.equal(socket.state.bots.aiPartner.available,false);
+  assert.match((await f.command(socket,'teacher_partner_ai',{enabled:true})).response.error,/OpenAI/);
+  const player=await f.connect((await f.register()).cookie);
+  await until(()=>socket.state.matchFillBotActive);
+  assert.equal(socket.state.aiPartnerEnabled,false);
+  assert.equal((await f.command(socket,'teacher_start')).response.ok,true);
+  await until(()=>player.state.phase==='decision');
+  assert.equal(player.state.me.partner.botType,'match_fill_bot');
 });

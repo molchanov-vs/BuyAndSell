@@ -138,6 +138,9 @@ svg.lucide { flex:none; stroke-width:2 }
 .partnerLimit { justify-content:space-between; padding-top:12px; border-top:1px solid #16544b25; }
 .partnerLimit b { font-size:22px }
 .partner { margin-top:auto; padding-top:14px; border-top:1px solid #16544b25; }
+@media (min-width:761px) and (max-height:780px) {
+  .tradeDesk .terms:has(.pairMemory) { padding-block:20px; gap:11px }
+}
 .tradeDesk .pairMemory { background:#ffffff90; color:var(--role); padding:10px; display:grid; grid-template-columns:1fr auto; gap:5px; border:0; border-radius:12px }
 .tradeDesk .pairMemory :is(span,strong,p) { color:inherit; font-size:14px; letter-spacing:0; text-transform:none; margin:0 }
 .pairMemory p { grid-column:1/-1 }
@@ -190,10 +193,26 @@ svg.lucide { flex:none; stroke-width:2 }
 .playerDesk :is(.pulsePlayerPanel,.resultPanel) { max-height:none; height:auto; overflow:visible; padding:clamp(16px,2.4vh,30px) }
 .playerDesk .pulseQuestionBlock { overflow:visible; background:white; padding:0; border:none }
 .playerDesk .pulsePlayerPanel { grid-template-rows:auto auto auto }
-.playerDesk .productTextBadge { margin:0; display:flex; align-items:center; gap:10px; padding:6px; flex-wrap:wrap }
-.playerDesk .productTextBadge span { display:none }
-.playerDesk .productTextBadge strong { font-size:16px }
-.playerDesk .productBadgeImage { width:46px; height:46px }
+.playerDesk .productTextBadge { margin:0; border:1px solid var(--edge); }
+.playerDesk .terms .productTextBadge { width:100%; font-size:clamp(18px,2vw,24px); border:0 }
+@media (min-height:630px) and (min-width:920px) {
+  .playerDesk .terms .productTextBadge { font-size:clamp(20px,2vw,24px); gap:1em }
+  .playerDesk .terms .productBadgeImage { width:5.7em; height:3em }
+}
+.playerDesk .reviewRecord .productTextBadge { margin:6px 0 12px; border:0 }
+.playerDesk .welcome .productTextBadge {
+  width:100%; flex-direction:column; gap:12px; border:0; padding:0; font-size:clamp(22px,2.4vw,36px);
+}
+.welcome .productTextBadge img { height:auto; max-height:30vh; max-width:100%; margin:0 }
+:is(.welcome, .stageWelcome, .stageTrade) .productTextBadge small { display:inline; margin-right:.36em; font-size:.85em }
+@media (max-height:740px), (max-width:900px) {
+  .playerDesk :is(.exchangeForm, .resultPanel, .reviewRecord) .productTextBadge { font-size:16px }
+}
+@media (max-width:760px) {
+  .playerDesk .welcome .productTextBadge { flex-direction:row; justify-content:center; margin-bottom:18px }
+  .welcome .productTextBadge img { width:36%; max-height:90px }
+}
+
 .playerDesk .resultProfit { color:var(--green); font-size:clamp(32px,4vw,56px); }
 .playerDesk .resultTransferScene { background:var(--paper); min-height:72px; border-radius:18px }
 .playerDesk .transferNode { min-width:110px; color:var(--text); }
@@ -264,6 +283,16 @@ svg.lucide { flex:none; stroke-width:2 }
 }
 .stageWelcome { display:grid; align-items:center; grid-template-columns:1.3fr 1fr; gap:2vw; }
 .stageWelcome img { width:100%; max-height:46vh }
+.stageTrade { display:flex; justify-content:space-between; align-items:center; gap:2vw }
+:is(.stageWelcome,.stageTrade) .productTextBadge {
+  flex-direction:column; width:100%; font-size:min(3vw,5.3vh); padding:.55em .75em; gap:.3em; text-align:center;
+}
+:is(.stageWelcome,.stageTrade) .productBadgeImage { width:100%; height:min(18vw,31vh) }
+.stageTrade .productTextBadge { width:26vw; font-size:min(2.5vw,4.5vh) }
+.stageTrade .productBadgeImage { height:min(11vw,21vh) }
+.stageTrade .bigTime { min-width:0; font-size:min(18vw,34vh) }
+.stageMark .productTextBadge { margin-left:auto; font-size:.75em; flex-shrink:0 }
+.stageMark .productTextBadge small { display:none }
 .stageMark { display:flex; align-items:center; gap:16px; font-size:clamp(24px,2.5vw,52px); font-weight:680; color:#c0ead7; }
 .stageMark svg { width:1.7em; height:1.7em; padding:.3em; background:#b9f1d5; color:#113c32 }
 .stageView h1 { font-size:clamp(46px,6.6vw,146px); line-height:1.1; letter-spacing:-.05em; margin:3vh 0 }
@@ -280,10 +309,10 @@ svg.lucide { flex:none; stroke-width:2 }
 
 .playerPage .onboarding label { color:var(--ob-ink); font-size:14px; margin-top:0 }
 .playerPage .onboarding-suggestions button { font-size:13px; font-weight:680; }
-.playerDesk :is(.surveyChip,.productOptionCard,.productTextBadge,.statusPills span) {
+.playerDesk :is(.surveyChip,.productOptionCard,.statusPills span) {
   color:var(--text); background:var(--paper); border:1px solid var(--edge); border-radius:14px
 }
-.playerDesk :is(.pulseTextLabel,.productOptionCard,.productTextBadge,.pulsePlayerFooter) :is(span,strong,small,p) { color:inherit }
+.playerDesk :is(.pulseTextLabel,.productOptionCard,.pulsePlayerFooter) :is(span,strong,small,p) { color:inherit }
 .playerDesk .pulseStepBadge { color:var(--green); background:var(--wash); }
 .playerDesk .pulseQuestionBlock h2 { font-size:20px; font-weight:700; line-height:1.35 }
 .playerDesk .pulseQuestionBlock .muted { font-weight:550; }
@@ -308,8 +337,6 @@ svg.lucide { flex:none; stroke-width:2 }
 .playerDesk .coinToken { width:20px; height:20px; top:51px; box-shadow:none }
 .playerDesk .coinTwo { top:47px }
 .playerDesk .coinThree { top:43px }
-.playerDesk .productToken { width:26px; height:22px; top:15px; box-shadow:none }
-.playerDesk .productToken::before { left:4px; right:4px }
 .playerDesk .receipt .resultFooterText { font-weight:560; text-align:center }
 @media (max-width:760px) {
   .playerDesk .receipt { grid-template-columns:minmax(0,1fr); gap:10px }

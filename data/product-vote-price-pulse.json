@@ -8,13 +8,13 @@
   "buyerReferenceBudget": 100,
   "buyerPriceMin": 50,
   "buyerPriceMax": 100,
-  "defaultProductId": "ice-cream",
+  "defaultProductId": "kinder",
   "products": [
     { "id": "ice-cream", "label": "мороженое", "imageUrl": "/media/products/ice-cream-512.png" },
     { "id": "carrot", "label": "морковка", "imageUrl": "/media/products/carrot-512.png" },
     { "id": "candy", "label": "конфета", "imageUrl": "/media/products/candy-512.png" },
     { "id": "apple", "label": "яблоко", "imageUrl": "/media/products/apple-512.png" },
     { "id": "banana", "label": "банан", "imageUrl": "/media/products/banana-512.png" },
-    { "id": "chocolate", "label": "шоколад", "imageUrl": "/media/products/chocolate-512.png" }
+    { "id": "kinder", "label": "Kinder", "unit": "батончик", "imageUrl": "/media/products/kinder_choco_bar.jpeg", "imageAlt": "Шоколадный батончик Kinder" }
   ]
 }
