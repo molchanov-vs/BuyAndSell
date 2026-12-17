@@ -83,6 +83,36 @@ svg.lucide { flex:none; stroke-width:2 }
 .deskBrand svg,.stageMark svg { width:38px; height:38px; padding:7px; color:white; background:var(--green); border-radius:12px }
 .deskProfile { margin-left:auto; min-width:48px; padding:8px 12px; background:transparent; color:var(--green); font-size:16px; border:1px solid var(--edge); border-radius:14px }
 .deskProfile span { text-overflow:ellipsis; overflow:hidden; }
+.tradeWallet {
+  display:inline-flex; align-items:center; gap:6px; flex:none; width:fit-content;
+  padding:6px 12px; color:#714609; background:#fff3d4; border-radius:12px;
+  font-size:15px; font-weight:700; font-variant-numeric:tabular-nums;
+}
+.tradeWallet strong { font-size:21px; line-height:1.35; color:#4c3007 }
+.tradeWallet svg { color:#98600a }
+.playerBar .tradeWallet { margin-left:auto }
+.playerBar .tradeWallet + .deskProfile { margin-left:0 }
+.teacherScreen .rosterItem .tradeWallet { padding:3px 8px; gap:4px; border-radius:8px }
+.teacherScreen .rosterItem .tradeWallet span { color:inherit }
+.teacherScreen .rosterItem .tradeWallet strong { font-size:17px }
+.teacherScreen .rosterItem .tradeWallet svg { width:17px }
+@media (max-width:960px) {
+  .playerBar:has(.tradeWallet) { gap:12px; padding-left:12px }
+  .playerBar:has(.tradeWallet) .deskBrand b { display:none }
+}
+@media (max-width:760px) {
+  .playerBar .tradeWallet { padding:6px 9px }
+  .playerBar .tradeWallet span { display:none }
+}
+@media (max-width:600px) {
+  .playerBar:has(.tradeWallet) .deskBrand { display:none }
+}
+@media (max-width:480px) {
+  .playerBar:has(.tradeWallet) { gap:6px; padding-left:6px }
+  .playerBar:has(.tradeWallet) .deskRound span { display:none }
+  .playerBar .tradeWallet { padding:5px; gap:3px }
+  .playerBar .tradeWallet strong { font-size:17px }
+}
 .deskTimer { color:var(--text); font-size:22px; letter-spacing:-.02em; }
 .playerBar [data-tone="warning"] { color:#b46000 }
 .playerBar [data-tone="urgent"] { color:#be342b }

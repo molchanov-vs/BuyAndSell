@@ -1,0 +1,25 @@
+.divide {margin:3vh auto;padding:clamp(16px,3vw,42px);width:min(94%,760px);background:white;border-radius:26px;text-align:center;color:#142d46;font-size:clamp(16px,2.1vw,22px)}
+.divide h1 {font-size:1.55em;margin:.55em 0}
+.divide p {line-height:1.4;margin:.8em 0}
+.splitNumbers,.splitControls {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.splitNumbers span {font-weight:750;color:#165ba3}
+.splitNumbers span+span {color:#b04a12}
+.splitNumbers b {font-size:1.7em}
+.splitStripe {height:24px;border-radius:12px;background:#d96a19;overflow:hidden;margin:6px 0 16px}
+.splitStripe div {background:#1466b8;height:100%}
+.splitControls input {flex:1;min-width:0;accent-color:#1466b8;height:48px;cursor:pointer}
+.divide button {font-size:1em;padding:12px 20px}
+.splitControls button:not(.primary) {background:#e3edf6;color:#153753}
+.introBars {height:10em;display:flex;align-items:end;justify-content:space-around;gap:.3em}
+.introBars>div {display:grid;justify-items:center;flex:1;gap:.25em}
+.introBars>div>div {display:flex;flex-direction:column-reverse;width:75%;background:#c9d2db;border-radius:.28em .28em 0 0;overflow:hidden}
+.introBars i,.introLegend span:first-child:before {background:#137863}
+.introBars i+i,.introLegend span:nth-child(2):before {background:#ba491b}
+.introLegend {margin:.75em 0;display:flex;flex-wrap:wrap;gap:1em;align-items:center;font-size:.85em}
+.introLegend span:before {content:'';display:inline-block;width:.8em;height:.8em;margin-right:.35em;border-radius:50%;background:#c9d2db}
+.introLegend span:only-child:before {background:#c9d2db}
+.introCompare {margin-bottom:1em}
+@media(max-width:600px){.introBars {font-size:12px}.divide button{padding:10px 12px}}
+
+.labScreen .introPlot {font-size:clamp(16px,min(1.95vw,2.77vh),42px)}
+.introPlot footer+p {font-weight:550;margin-top:.35em}

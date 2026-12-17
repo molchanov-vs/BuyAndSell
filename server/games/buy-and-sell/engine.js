@@ -1,3 +1,7 @@
+import { tradingSchedule } from './rotation.js';
+import { reviewSlide, reviewPlayers } from './review.js';
+import { divisionSettings, experiments, divisionStats } from './intro.js';
+import { summarizeLessonRound, lessonComparison } from './lesson.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,6 +38,9 @@ const PHASES = {
 const DASHBOARD_VIEWS = {
   JOIN: 'join',
   WIFI: 'wifi',
+  LESSON: 'lesson',
+  COMPARISON: 'comparison',
+  EXPERIMENTS: 'experiments',
   SUMMARY: 'summary'
 };
 
@@ -126,6 +133,7 @@ const DEFAULT_SETTINGS_CONFIG = {
 };
 
 const SCENARIOS = {
+  ...experiments,
   'scenario-1': {
     order: 1,
     key: 'scenario-1',
@@ -227,6 +235,7 @@ function scenarioFromKey(key = DEFAULT_SCENARIO_KEY) {
 function publicScenario(scenario) {
   return {
     id: scenario.key,
+    division: Boolean(scenario.division),
     order: scenario.order,
     gameId: scenario.gameId,
     title: scenario.title,
@@ -315,6 +324,7 @@ function normalizeSettingsConfig(raw = {}) {
 }
 
 function loadSettingsConfig(scenarioKey = DEFAULT_SCENARIO_KEY) {
+  if (Object.hasOwn(experiments,scenarioKey)) return normalizeSettingsConfig(divisionSettings(scenarioKey));
   const scenarioConfig = scenarioConfigs[scenarioKey] || scenarioConfigs[DEFAULT_SCENARIO_KEY] || {};
   const fileConfig = readSettingsConfigFile(scenarioKey);
   return normalizeSettingsConfig({
@@ -956,10 +966,13 @@ function createInitialState(
     phase: PHASES.LOBBY,
     dashboardView: DASHBOARD_VIEWS.JOIN,
     dashboardAnalyticsView: 'simple',
+    lessonRounds: {},
+    includeIntroBots: true,
     settingsConfig,
     settings,
     players: {},
     playerOrder: [],
+    tradeSchedule: null,
     usedBotNameBases: [],
     aiPartnerEnabled: false,
     roundNumber: 0,
@@ -999,6 +1012,7 @@ function makePlayer(name, playerId, {
     role: null,
     pairId: null,
     lastResult: null,
+    walletBalance: 0,
     history: []
   };
 }
@@ -1259,6 +1273,7 @@ function createShuffledRoleRotationPairPlans(orderedPlayers, previousRound, rand
 }
 
 function createPairPlans(orderedPlayers, roundNumber, scenario, random, previousRound) {
+  if (scenario.division && !previousRound) return createSequentialPairPlans(shuffleItems(orderedPlayers, random), 1);
   if (scenario.repeatedPairs && previousRound) {
     return createRepeatedPairPlans(orderedPlayers, previousRound, roundNumber, scenario);
   }
@@ -1850,7 +1865,7 @@ function publicMarketForPlayer(round, playerId, players) {
   };
 }
 
-function createRoundFromPlayers(players, playerOrder, roundNumber, settings, now, scenario, random, previousRound = null) {
+function createRoundFromPlayers(players, playerOrder, roundNumber, settings, now, scenario, random, previousRound = null, scheduledPairs = null) {
   const orderedPlayers = playerOrder
     .map((playerId) => players[playerId])
     .filter(Boolean);
@@ -1861,7 +1876,10 @@ function createRoundFromPlayers(players, playerOrder, roundNumber, settings, now
     resetRoundPlayer(player);
   }
 
-  for (const plan of createPairPlans(orderedPlayers, roundNumber, scenario, random, previousRound)) {
+  const plans = scheduledPairs
+    ? scheduledPairs.map(({ buyerId, sellerId }) => ({ buyer: players[buyerId], seller: players[sellerId] }))
+    : createPairPlans(orderedPlayers, roundNumber, scenario, random, previousRound);
+  for (const plan of plans) {
     if (plan.observer) {
       plan.observer.role = 'observer';
       plan.observer.pairId = null;
@@ -2716,6 +2734,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     state.history = [];
     state.roundNumber = 0;
     state.round = null;
+    state.tradeSchedule = null;
     state.isPaused = false;
     state.timerEndsAt = null;
     state.pausedRemainingMs = null;
@@ -2738,9 +2757,27 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     return { ok: true, settings: state.settings, settingsControls: publicSettingsControls(settingsConfig) };
   }
 
-  function updateDashboardView(view) {
+  function updateDashboardView(view, chart = 1) {
     if (!Object.values(DASHBOARD_VIEWS).includes(view)) return state.dashboardView;
-    if (view === DASHBOARD_VIEWS.SUMMARY) {
+    const discussion = [DASHBOARD_VIEWS.LESSON, DASHBOARD_VIEWS.COMPARISON, DASHBOARD_VIEWS.EXPERIMENTS].includes(view);
+    if (discussion && (state.phase === PHASES.DECISION || state.productPulse.activeStep || state.marketPulse.activeStep)) return state.dashboardView;
+    if (view === DASHBOARD_VIEWS.LESSON) {
+      if (!state.history.length) return state.dashboardView;
+      const selection = chart === 1 ? {kind:'overview'} : chart;
+      if (activeScenario().division) {
+        if (chart !== 1) return state.dashboardView;
+      } else {
+        const slide = reviewSlide(state.history,activeScenario().order,selection);
+        if (!slide) return state.dashboardView;
+        state.reviewSelection = {kind:slide.kind, page:slide.page};
+      }
+    }
+    if (view === DASHBOARD_VIEWS.COMPARISON && !Object.keys(lessonState().comparison).length) return state.dashboardView;
+    if (view === DASHBOARD_VIEWS.EXPERIMENTS) {
+      if (!Number.isInteger(chart) || chart < 1 || chart > 6 || !Object.keys(lessonState().intro).length) return state.dashboardView;
+      state.introChart = chart;
+    }
+    if (discussion || view === DASHBOARD_VIEWS.SUMMARY) {
       state.productPulse.dashboardView = null;
       state.marketPulse.dashboardFocus = null;
     }
@@ -2777,6 +2814,12 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
           scenario,
           random
         );
+    if (scenario.shufflePairs && !scenario.division) {
+      state.tradeSchedule = tradingSchedule(
+        shuffleItems(state.round.pairs, random),
+        Math.max(...state.settingsConfig.options.roundsTotal)
+      );
+    }
     state.phase = PHASES.DECISION;
     if (state.marketPulse.activePhase === MARKET_PULSE_PHASES.PRE_GAME) {
       state.marketPulse.activePhase = null;
@@ -2812,6 +2855,9 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       return { error: 'Пара уже завершила раунд. Ждите следующий раунд.' };
     }
 
+    if (scenario.division && (!Number.isInteger(price) || price < 0 || price > 100)) {
+      return { error: 'Выберите целое число монет от 0 до 100.' };
+    }
     const requestedPrice = Number(price);
     if (!Number.isFinite(requestedPrice)) {
       return { error: 'Введите цену числом.' };
@@ -2881,6 +2927,13 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     pair.responderRole = offer.responderRole;
     pair.responderId = offer.responderId;
     pair.offers.push({ ...offer, action: 'offer' });
+    if (scenario.key === 'dictator') {
+      pair.deal = { price:normalizedPrice, proposedBy:playerId, acceptedBy:null, finishedAt:now() };
+      pair.status = 'deal';
+      pair.currentOffer = null;
+      if (allPairsSettled(state.round)) finishRound('all_pairs_done');
+      return {ok:true, pairId:pair.id, deal:computeDeal(pair,normalizedPrice)};
+    }
     pair.status = 'offer_pending';
 
     return {
@@ -2888,6 +2941,13 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       offer: publicOffer(offer, state.players),
       dealPreview: computeDeal(pair, normalizedPrice)
     };
+  }
+
+  // The balance spans trading scenarios. Only a confirmed trade changes it.
+  function creditBenefits({ buyerId, sellerId }, { buyerBenefit, sellerBenefit }) {
+    if (activeScenario().division) return;
+    state.players[buyerId].walletBalance += buyerBenefit;
+    state.players[sellerId].walletBalance += sellerBenefit;
   }
 
   function acceptOffer(playerId) {
@@ -2927,6 +2987,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     pair.status = 'deal';
 
     const deal = computeDeal(pair, pair.deal.price);
+    creditBenefits(pair, deal);
     const buyer = state.players[pair.buyerId];
     const seller = state.players[pair.sellerId];
     const result = {
@@ -3079,6 +3140,8 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     check.seller.dealId = deal.id;
     check.seller.activeOfferId = null;
     state.round.deals.push(deal);
+    const settledDeal = publicMarketDeal(deal, state.players);
+    creditBenefits(deal, settledDeal);
 
     let finished = null;
     const possibleDeals = marketPossibleStats(state.round).possibleDeals;
@@ -3088,7 +3151,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
 
     return {
       ok: true,
-      deal: publicMarketDeal(deal, state.players),
+      deal: settledDeal,
       roundFinished: Boolean(finished?.ok),
       result: finished?.result || null
     };
@@ -3159,7 +3222,13 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     recordRoundResultsForPlayers(result);
     state.round.result = result;
     state.history.push(result);
-    state.phase = PHASES.RESULT;
+    state.lessonRounds ??= {};
+    const order = activeScenario().order;
+    // A replay replaces the previous run only when its first round is recorded.
+    if (state.roundNumber === 1 || !state.lessonRounds[order]) state.lessonRounds[order] = [];
+    state.lessonRounds[order].push(summarizeLessonRound(result, state.round.startedAt));
+    // Commit the last result and the scenario completion in the same snapshot.
+    state.phase = state.roundNumber >= state.settings.roundsTotal ? PHASES.GAME_OVER : PHASES.RESULT;
     state.timerEndsAt = null;
     state.isPaused = false;
     state.pausedRemainingMs = null;
@@ -3187,7 +3256,8 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
           now,
           scenario,
           random,
-          previousRound
+          previousRound,
+          state.tradeSchedule?.[state.roundNumber - 1]
         );
     state.phase = PHASES.DECISION;
     state.timerEndsAt = now() + state.settings.dealSeconds * 1000;
@@ -3436,7 +3506,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
   }
 
   function publicProductPulseBase() {
-    const aggregates = productPulseAggregates(state.productPulse, humanPlayerCount(), state.history);
+    const aggregates = productPulseAggregates(state.productPulse, humanPlayerCount(), activeScenario().division ? [] : state.history);
     const selectedProduct = selectedProductFromPulse(state.productPulse);
     return {
       enabled: state.productPulse.enabled,
@@ -3499,9 +3569,22 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
   function publicProductPulseForPlayer(playerId) {
     const response = productPulseResponseForPlayer(playerId);
     const activeStep = state.productPulse.activeStep;
+    const pulse = publicProductPulseBase();
+    let aggregates;
+    if (state.dashboardView === DASHBOARD_VIEWS.SUMMARY && state.phase !== PHASES.DECISION &&
+        !activeStep && !state.marketPulse.activeStep) {
+      const {expectedCount, voteSubmitted, productVoteDistribution, completedPriceQuestions,
+        sellerPriceStats, buyerPriceStats, initialBuyerSellerGap, dealPriceStats} = pulse.aggregates;
+      if (pulse.dashboardView === PRODUCT_PULSE_DASHBOARD_VIEWS.PRODUCT_VOTE) {
+        aggregates = {expectedCount, voteSubmitted, productVoteDistribution};
+      } else if (pulse.dashboardView === PRODUCT_PULSE_DASHBOARD_VIEWS.PRICE_COMPARISON) {
+        aggregates = {expectedCount, completedPriceQuestions, sellerPriceStats, buyerPriceStats,
+          initialBuyerSellerGap, dealPriceStats};
+      }
+    }
     return {
-      ...publicProductPulseBase(),
-      aggregates: undefined,
+      ...pulse,
+      aggregates,
       currentResponse: publicProductPulseResponseForPlayer(response),
       submitted: Boolean(
         activeStep === PRODUCT_PULSE_STEPS.PRODUCT_VOTE
@@ -3526,6 +3609,8 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       scenarios: publicScenarios(),
       phase: state.phase,
       dashboardView: state.dashboardView,
+      ...(state.dashboardView === DASHBOARD_VIEWS.LESSON && !scenario.division && state.reviewSelection
+        ? {review:reviewSlide(state.history, scenario.order, state.reviewSelection)} : {}),
       dashboardAnalyticsView: state.dashboardAnalyticsView,
       dashboardViews: DASHBOARD_VIEWS,
       sessionId: state.sessionId,
@@ -3536,7 +3621,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
       humanPlayerCount: classroomHumanCount(),
       botCount: Object.values(state.players).filter((player) => player.isBot).length,
       matchFillBotActive: Boolean(matchFillBot()),
-      aiPartnerEnabled: state.aiPartnerEnabled,
+      aiPartnerEnabled: state.aiPartnerEnabled && !scenario.division,
       matchFillBotName: matchFillBot()?.botDisplayName || matchFillBot()?.name || null,
       connectedCount: Object.values(state.players).filter((player) => player.connected).length,
       isPaused: state.isPaused,
@@ -3549,14 +3634,40 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     };
   }
 
+  function setIntroBots(enabled) {
+    if (typeof enabled !== 'boolean') return {error:'Укажите, учитывать ли пары с ботами.'};
+    state.includeIntroBots = enabled;
+    return {ok:true};
+  }
+
+  function lessonState() {
+    const rounds = state.lessonRounds || {};
+    const intro = {};
+    for (const {key,order} of Object.values(experiments)) {
+      if (rounds[order]) intro[key]=divisionStats(rounds[order], state.includeIntroBots !== false);
+    }
+    return {
+      discussionRounds: state.history.length ? rounds[activeScenario().order] || [] : [],
+      intro,
+      introChart: state.introChart ?? 1,
+      includeIntroBots: state.includeIntroBots !== false,
+      comparison: lessonComparison(Object.fromEntries(Object.entries(rounds).filter(([id])=>Number(id)>=1)))
+    };
+  }
+
   function publicStateForTeacher() {
     const scenario = activeScenario();
     const market = summarizeMarket(state.round, state.players);
     return {
       ...basePublicState(),
+      ...lessonState(),
+      reviewRoster: reviewPlayers(state.history),
       marketPulse: publicMarketPulseForTeacher(),
       productPulse: publicProductPulseForTeacher(),
-      players: publicPlayers(),
+      players: publicPlayers().map(player => ({
+        ...player,
+        walletBalance: state.players[player.id].walletBalance
+      })),
       pairs: state.round?.market
         ? (state.round.deals || []).map((deal) => marketDealAsPair(deal, state.players))
         : state.round?.pairs.map((pair) => summarizePair(pair, state.players, state.settings)) || [],
@@ -3575,9 +3686,16 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
   }
 
   function publicStateForDashboard() {
+    if (activeScenario().division) {
+      const base = basePublicState();
+      return {...base, history:[], players:[], pairs:[], ...lessonState(), discussionRounds:[],
+        progress:{totalPairs:base.progress.totalPairs,settledPairs:base.progress.settledPairs},
+        marketPulse:publicMarketPulseForDashboard(), productPulse:publicProductPulseForDashboard()};
+    }
     const market = summarizeMarket(state.round, state.players);
     return {
       ...basePublicState(),
+      ...lessonState(),
       marketPulse: publicMarketPulseForDashboard(),
       productPulse: publicProductPulseForDashboard(),
       pairs: state.round?.market
@@ -3633,21 +3751,61 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     };
   }
 
+  // Send only the material currently on the projector. Division games never
+  // expose individual offers, even after the last round.
+  function discussionForPlayer() {
+    if (state.phase === PHASES.DECISION || state.productPulse.activeStep || state.marketPulse.activeStep) return {};
+    const scenario = activeScenario();
+    switch (state.dashboardView) {
+      case DASHBOARD_VIEWS.LESSON: {
+        const {intro, discussionRounds, includeIntroBots} = lessonState();
+        if (scenario.division) return {intro: {[scenario.key]: intro[scenario.key]}, includeIntroBots};
+        return {discussionRounds: discussionRounds.map(round => round.pairs ? {
+          ...round, pairs: round.pairs.map(({number, group, buyer, seller, outcome, possible}) =>
+            ({number, group, buyer, seller, outcome, possible}))
+        } : round)};
+      }
+      case DASHBOARD_VIEWS.EXPERIMENTS: {
+        const {intro, introChart, includeIntroBots} = lessonState();
+        return {intro, introChart, includeIntroBots};
+      }
+      case DASHBOARD_VIEWS.COMPARISON:
+        return {comparison: lessonState().comparison};
+      case DASHBOARD_VIEWS.SUMMARY:
+        if (!scenario.training && !scenario.division && state.round?.result &&
+            state.dashboardAnalyticsView === 'advanced' && !state.productPulse.dashboardView && !state.marketPulse.dashboardFocus) {
+          return {players: publicPlayers().map(({id, name, isBot}) => ({id, name, isBot}))};
+        }
+    }
+    return {};
+  }
+
   function publicStateForPlayer(playerId) {
     const player = state.players[playerId] || null;
     const pair = getPairByPlayer(state.round, playerId);
     const partnerId = getPartnerId(pair, playerId);
     const partner = partnerId ? state.players[partnerId] : null;
     const market = publicMarketForPlayer(state.round, playerId, state.players);
+    if (activeScenario().division) {
+      return {
+        ...basePublicState(), ...discussionForPlayer(), progress:{}, history:[], marketPulse:publicMarketPulseForPlayer(playerId),
+        productPulse:publicProductPulseForPlayer(playerId),
+        me:player ? {playerId, name:player.name, role:player.role, connected:player.connected,
+          botPartner:Boolean(partner?.isBot)} : null,
+        pair:pair ? {status:pair.status, noDealReason:pair.noDealReason,
+          share:pair.offers[0]?.price ?? null} : null
+      };
+    }
 
     return {
-      ...basePublicState(),
+      ...basePublicState(), ...discussionForPlayer(),
       marketPulse: publicMarketPulseForPlayer(playerId),
       productPulse: publicProductPulseForPlayer(playerId),
       me: player
         ? {
             playerId: player.id,
             name: player.name,
+            walletBalance: player.walletBalance,
             connected: player.connected,
             role: player.role,
             pairId: player.pairId,
@@ -3685,6 +3843,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     snapshot: () => structuredClone(state),
     restore: (snapshot) => {
       state = structuredClone(snapshot);
+      for (const player of Object.values(state.players)) player.walletBalance ??= 0;
       syncMatchFillBot();
     },
     acceptOffer,
@@ -3720,6 +3879,7 @@ export function createBuyAndSellGame({ now = () => Date.now(), random = Math.ran
     submitOffer,
     togglePause,
     updateDashboardAnalyticsView,
+    setIntroBots,
     updateDashboardView,
     updateMarketPulseDashboardFocus,
     updateMarketPulseDiscussion,

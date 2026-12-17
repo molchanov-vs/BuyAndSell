@@ -1,0 +1,36 @@
+.labScreen {min-height:100dvh;background:#eef3fa;display:grid;align-items:center;padding:2vmin;box-sizing:border-box}
+.labChart {font:600 clamp(16px,1.9vmin,26px)/1.32 Manrope,system-ui,sans-serif;color:#142d46;background:white;border-radius:1em;padding:1.35em;min-width:0}
+.labScreen .labChart {font-size:clamp(17px,min(2vw,3.2vh),44px);width:100%;box-sizing:border-box}
+.labChart h2 {font-size:1.68em;line-height:1.14;margin:.35em 0 .75em;letter-spacing:-.03em}
+.labTag,.labChart small,.labButtons small {display:block;color:#526781;font-size:.8em}
+.labChart footer {margin-top:1em;border-top:2px solid #dfe7ef;padding-top:.7em;color:#124fa3;font-size:1.16em;font-weight:800}
+.labChart p {margin:.8em 0 0;font-size:.85em}
+.labGrid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19em),1fr));gap:.6em 1.6em}
+.labRow,.labSplit,.labHeat,.labKey,.labButtons {display:flex;align-items:center;gap:.65em}
+.labRow {margin:1em 0}
+.labRow>div:first-child {width:39%}
+.labRow strong {width:24%;text-align:right}
+.labRow .labTrack,.labSplit .labTrack {display:flex;flex:1;background:#dce4ec;height:1.1em;border-radius:.32em;overflow:hidden}
+.labSplit b,.labHeat b {min-width:2.6em}
+.labSplit strong {min-width:6em;text-align:right}
+.labKey,.labButtons {flex-wrap:wrap}
+.labKey {margin:0 0 1em;gap:.5em 1.1em;font-size:.9em}
+.labKey span:before {content:'';display:inline-block;width:.8em;height:.8em;border-radius:50%;margin-right:.3em;background:var(--swatch,#dce4ec)}
+.labKey span:first-child,.labSplit i:first-child {--swatch:#1466b8}
+.labKey span:nth-child(2),.labSplit i:nth-child(2) {--swatch:#d86a19}
+.labChart .labKey .green,.labChart .green {--swatch:#137863}
+.labChart .purple {--swatch:#6048bc}
+.labChart .orange {--swatch:#c15a13}
+.labChart .gray {--swatch:#718095}
+.labHeat span,.labTrack i {background:var(--swatch)}
+.labHeat span {flex:1;color:white;text-align:center;border-radius:.3em;padding:.2em 0}
+.labHeat .absent {color:#738398}
+.labMarket {display:grid;grid-template-columns:1fr 1fr;gap:1em;text-align:center}
+.labMarket svg {display:block;width:100%;font-size:17px;fill:#415875;max-height:47vh}
+.labMarket .labKey {justify-content:center;margin:0}
+.labGuide p {margin:.25em 0 1em}
+.labButtons button[aria-pressed=true] {outline:3px solid #83c3b4;outline-offset:2px}
+@media(max-width:680px){.labMarket{grid-template-columns:1fr}.labChart{padding:.8em}.labRow{font-size:.86em}}
+
+.labChart .labConclusion {font-weight:550;margin-top:.35em}
+.labScreen .labChart:has(.labConclusion) {font-size:clamp(16px,min(1.95vw,2.77vh),42px)}

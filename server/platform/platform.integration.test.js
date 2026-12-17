@@ -9,8 +9,8 @@ import { researchId, csv } from '@decisionlab/platform/server/tracking/store.js'
 const key=Buffer.alloc(32,19);
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function until(fn){for(let i=0;i<150;i++){if(fn())return;await pause(20);}throw new Error('Condition timed out');}
-async function fixture(t,aiPartner={apiKey:''}){
-  const runtime=await createGameServer({aiPartner,databaseOptions:{url:'',directory:'memory://'},accessKey:key,teacherPassword:'test-secret',serverId:randomUUID()});
+async function fixture(t,aiPartner={apiKey:''},aiInsights={apiKey:''}){
+  const runtime=await createGameServer({aiPartner,aiInsights,databaseOptions:{url:'',directory:'memory://'},accessKey:key,teacherPassword:'test-secret',serverId:randomUUID()});
   await runtime.listen(0,'127.0.0.1');const base=`http://127.0.0.1:${runtime.server.address().port}`;
   const sockets=[];
   t.after(async()=>{for(const s of sockets)s.disconnect();await runtime.game.coordinator.idle();await runtime.close();});
@@ -124,7 +124,12 @@ test('uncertain commit pauses publication and retry preserves the exact deal onc
   await f.command(seller,'accept_offer');
   assert.equal(f.runtime.game.coordinator.status().paused,true);assert.equal(f.runtime.game.engine.snapshot().phase,'decision');
   assert.equal(teacher.socket.state.tracking.paused,true);
+  assert.equal(buyer.state.me.walletBalance,0);
+  assert.equal(seller.state.me.walletBalance,0);
   await f.runtime.game.coordinator.retry();assert.equal(f.runtime.game.engine.snapshot().phase,'result');
+  await until(()=>buyer.state.phase==='result' && seller.state.phase==='result');
+  assert.equal(buyer.state.me.walletBalance,25);
+  assert.equal(seller.state.me.walletBalance,15);
   const session=(await f.runtime.platform.tracking.list())[0];const rows=await f.runtime.platform.tracking.exportRows(session.id,'actions');
   assert.equal(rows.filter(r=>r.type==='acceptOffer').length,1);
 });
@@ -306,4 +311,109 @@ test('without an API key the teacher sees local mode and the game can still star
   assert.equal((await f.command(socket,'teacher_start')).response.ok,true);
   await until(()=>player.state.phase==='decision');
   assert.equal(player.state.me.partner.botType,'match_fill_bot');
+});
+
+test('one automatic brief per committed final survives chart changes, pending joins and manual refresh',async t=>{
+  const inputs=[];
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const f=await fixture(t,undefined,{apiKey:'test-only',fetchImpl:async(url,request)=>{
+    inputs.push(JSON.parse(JSON.parse(request.body).input[1].content[0].text));
+    await gate;
+    return {ok:true,json:async()=>({status:'completed',output_text:'{"headline":"Готово"}'})};
+  }});
+  const {socket,cookie}=await f.teacher();
+  const a=await f.connect((await f.register(1)).cookie);
+  const b=await f.connect((await f.register(2)).cookie);
+  await f.command(socket,'teacher_settings',{roundsTotal:2});
+  await f.command(socket,'teacher_start');
+  await f.command(socket,'teacher_finish_round');
+  await until(()=>socket.state.phase==='result');
+  assert.equal(inputs.length,0);
+  await f.command(socket,'teacher_next_round');
+  await until(()=>a.state.roundNumber===2 && b.state.roundNumber===2);
+  const [buyer,seller]=a.state.me.role==='buyer'?[a,b]:[b,a];
+  await f.command(buyer,'offer_price',{price:80});
+  await until(()=>seller.state.pair.currentOffer);
+  await f.command(seller,'accept_offer');
+  await until(()=>socket.state.phase==='game_over' && socket.state.aiLoading);
+  assert.equal(inputs.length,1);
+  assert.equal(inputs[0].summary.roundsPlayed,2);
+  assert.equal(inputs[0].summary.completedDeals,1);
+  assert.ok(!JSON.stringify(inputs[0]).includes('Капитан'));
+  await f.command(socket,'teacher_dashboard_view',{view:'lesson',chart:{kind:'prices'}});
+  const second=await f.connect(cookie,true);
+  assert.ok(second.state.aiLoading);
+  second.emit('teacher_ai_insights');
+  await f.command(second,'teacher_dashboard_view',{view:'summary'});
+  release();
+  await until(()=>socket.state.aiInsights && second.state.aiInsights);
+  assert.deepEqual(socket.state.aiInsights,second.state.aiInsights);
+  assert.equal(socket.state.aiInsights.automatic,true);
+  assert.equal(socket.state.aiInsights.headline,'Готово');
+  assert.equal(socket.state.aiInsights.historyCount,2);
+  assert.equal(socket.state.aiLoading,false);
+  assert.equal(a.state.aiInsights,undefined);
+  assert.equal(b.state.aiLoading,undefined);
+  assert.equal(f.runtime.game.engine.publicStateForDashboard().aiInsights,undefined);
+  const again=await f.connect(cookie,true);
+  assert.deepEqual(again.state.aiInsights,socket.state.aiInsights);
+  assert.equal(inputs.length,1);
+  again.emit('teacher_ai_insights');
+  await until(()=>socket.state.aiInsights?.automatic===false);
+  assert.equal(inputs.length,2);
+  await f.command(socket,'teacher_scenario',{scenarioId:'scenario-2'});
+  await until(()=>socket.state.phase==='lobby');
+  assert.equal(socket.state.aiInsights,null);
+});
+
+test('final brief waits for successful storage recovery and ignores late replies after reset',async t=>{
+  let calls=0,release;
+  const f=await fixture(t,undefined,{apiKey:'test-only',fetchImpl:async()=>{
+    calls++;
+    await new Promise(resolve=>{release=resolve;});
+    return {ok:false,json:async()=>({})};
+  }});
+  const {socket}=await f.teacher();
+  await f.connect((await f.register()).cookie);
+  await f.command(socket,'teacher_settings',{roundsTotal:1});
+  await f.command(socket,'teacher_start');
+  const commit=f.runtime.platform.tracking.commit;
+  f.runtime.platform.tracking.commit=async()=>{throw new Error('test outage');};
+  const result=await f.command(socket,'teacher_finish_round');
+  assert.equal(result.response.retry,true);
+  assert.equal(calls,0);
+  f.runtime.platform.tracking.commit=commit;
+  await f.runtime.game.coordinator.retry();
+  await until(()=>socket.state.aiLoading);
+  assert.equal(calls,1);
+  await f.command(socket,'teacher_reset');
+  release();
+  await f.command(socket,'teacher_dashboard_view',{view:'join'});
+  assert.equal(socket.state.aiInsights,null);
+  assert.equal(socket.state.aiLoading,false);
+  assert.equal(calls,1);
+});
+
+test('intro brief starts without a connected host, stays local without a key and respects filters',async t=>{
+  const f=await fixture(t);
+  const {socket,cookie}=await f.teacher();
+  const a=await f.connect((await f.register(1)).cookie);
+  const b=await f.connect((await f.register(2)).cookie);
+  await f.command(socket,'teacher_scenario',{scenarioId:'dictator'});
+  await f.command(socket,'teacher_settings',{roundsTotal:1});
+  await f.command(socket,'teacher_start');
+  await until(()=>a.state.phase==='decision' && b.state.phase==='decision');
+  socket.disconnect();
+  await f.command(a.state.me.role==='buyer'?a:b,'offer_price',{price:40});
+  await until(()=>a.state.phase==='game_over');
+  const again=await f.connect(cookie,true);
+  assert.equal(again.state.aiInsights?.status,'not_configured');
+  assert.equal(again.state.aiInsights.automatic,true);
+  await f.command(again,'teacher_intro_bots',{enabled:false});
+  assert.equal(again.state.aiInsights,null);
+  again.emit('teacher_ai_insights');
+  await until(()=>again.state.aiInsights?.automatic===false);
+  await f.command(again,'teacher_intro_bots',{enabled:true});
+  assert.equal(again.state.aiInsights.automatic,true);
 });

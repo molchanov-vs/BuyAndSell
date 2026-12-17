@@ -95,10 +95,6 @@
 .projectionChart .reviewBar { height:8vh; border-radius:1.5vh; background:#41685e }
 .projectionChart .reviewBar>div+div { box-shadow:inset 4px 0 #103d33 }
 .marketTotal { margin-left:2vw }
-.pairComparison { display:flex; gap:1.2vw; justify-content:space-evenly }
-.pairColumn { flex:1; max-width:9vw; text-align:center; font-size:clamp(16px,calc(2.1 * var(--unit)),52px) }
-.pairComparison .reviewBar { flex-direction:column-reverse; border-radius:.6vw; height:18vh; margin-bottom:1vh }
-.pairComparison .reviewBar>div+div { box-shadow:inset 0 -3px #103d33 }
 .projectionLegend { display:flex; justify-content:space-between; gap:1.5vw; margin-top:3vh }
 .projectionLegend>div { font-size:clamp(19px,calc(2.45 * var(--unit)),64px); font-weight:660 }
 .projectionLegend span { display:flex; align-items:center; gap:.45em }
@@ -118,3 +114,50 @@
   .projectionLegend strong { font-size:1.3em }
   .roundProjection header { flex-direction:column }
 }
+
+/* Per-pair numbers stay readable even when a share is zero or one coin. */
+.pairBreakdown {
+  --buyer-color:#145c9c; --seller-color:#9c4a0f;
+  --buyer-fill:#357ecd; --seller-fill:#e08a31; --line:#dce4ec;
+  font-variant-numeric:tabular-nums; line-height:1.2;
+}
+.pairLabels,.pairLine { display:grid; grid-template-columns:12% 14% 1fr 1fr; align-items:center }
+.pairLabels { font-size:.9em; font-weight:680; padding-bottom:.48em }
+.pairLine { padding:.48em 0; border-top:1px solid var(--line) }
+.pairLine strong,.pairLine b { font-size:1.32em; font-weight:820 }
+.pairLabels :last-child,.pairShares :last-child { text-align:right }
+.pairShares { grid-column:3/5; display:grid; align-items:center; grid-template-columns:2.5em minmax(0,1fr) 2.5em; gap:.3em }
+.pairShares .reviewBar { height:1em; border-radius:.3em; position:relative }
+.projectionChart .pairShares .reviewBar>div+div { box-shadow:none }
+.pairShares .reviewBar::after { content:''; position:absolute; inset:0 auto 0 50%; border-left:2px dashed #15353890 }
+.pairMiss { text-align:center; font-size:.86em; padding:.22em; border:1px dashed var(--line); border-radius:.35em }
+.pairBreakdown[data-dense=true] .pairLine { padding:.25em 0 }
+.pairBreakdown .buyerLabel { color:var(--buyer-color) }
+.pairBreakdown .sellerLabel { color:var(--seller-color) }
+.stageView .pairBreakdown {
+  --buyer-color:var(--buyer-fill); --seller-color:var(--seller-fill);
+  --buyer-fill:#89cbff; --seller-fill:#ffc474; --line:#ffffff3b;
+  font-size:clamp(18px,calc(2.35 * var(--unit)),52px)
+}
+.stageView.roundProjection[data-pairs=true] { padding:3vh 5vw; gap:1.8vh }
+.stageView.roundProjection[data-pairs=true] h1 { font-size:clamp(32px,calc(4.35 * var(--unit)),100px); margin:0 }
+.roundProjection[data-pairs=true] .projectionChart h2 { margin:0 0 .7em; color:white; font-weight:760 }
+.roundProjection[data-pairs=true] .projectionChart h2 span { color:#c0ead7; font-weight:550 }
+.roundProjection[data-pairs=true] .projectionLegend { margin-top:.4em; border-top:1px solid #ffffff3b; padding-top:.7em }
+.roundProjection[data-pairs=true] .projectionLegend>div { display:flex; align-items:baseline; gap:.45em; font-size:clamp(16px,calc(1.95 * var(--unit)),48px) }
+.roundProjection[data-pairs=true] .projectionLegend strong { font-size:1.32em }
+.roundProjection[data-pairs=true] .projectionLegend small { margin:0 }
+.roundProjection[data-pairs=true] .reviewQuestion { padding-top:2vh; font-size:clamp(23px,calc(2.85 * var(--unit)),72px) }
+.roundProjection .pairBreakdown[data-dense=true] { font-size:clamp(16px,calc(1.96 * var(--unit)),44px) }
+@media (max-width:600px) {
+  .pairLabels,.pairLine { grid-template-columns:14% 16% 1fr 1fr }
+  .pairLabels { font-size:.71em }
+  .pairShares { grid-template-columns:1.8em minmax(0,1fr) 1.8em }
+  .pairLine strong,.pairLine b { font-size:1em }
+}
+.pairGroups { display:grid; grid-template-columns:1fr 1fr; gap:4vw }
+.pairGroups .pairLabels,.pairGroups .pairLine { grid-template-columns:14% 15% 1fr 1fr }
+.pairGroups .pairLine .pairShares { grid-template-columns:2em minmax(0,1fr) 2em }
+.pairGroups .pairLine :is(strong,b) { font-size:1.15em }
+.pairGroups .pairMiss { padding:.1em; font-size:.77em }
+@media(max-width:740px) { .pairGroups { grid-template-columns:1fr } }

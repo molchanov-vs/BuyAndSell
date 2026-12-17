@@ -1,0 +1,35 @@
+.experimentControls>div,.exLegend,.labChart.exChart>small {display:flex;align-items:center;justify-content:space-between;gap:.7em;flex-wrap:wrap}
+.teacherScreen .panel.experimentControls {display:block}
+.teacherScreen .experimentControls nav {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:12px}
+.teacherScreen .experimentControls button {background:#e8f1f0;color:#16473e;border:0;border-radius:10px;padding:10px 12px;font-weight:700}
+.teacherScreen .experimentControls button[aria-pressed=true] {background:#086851;color:white}
+.teacherScreen .experimentControls button:disabled {opacity:.45}
+.exChart {container-type:inline-size}
+.exChart .series0 {--series:#097866}
+.exChart .series1 {--series:#6146bb}
+.exChart .loss {--series:#c1501b}
+.exChart .unknown {--series:#8999a9}
+.exLine {display:grid;grid-template-columns:30% 1fr 19%;align-items:center;gap:1em;margin:1.55em 0;font-size:1.16em}
+.exLine strong {text-align:right;white-space:nowrap}
+.exRail {display:flex;height:1.5em;background:#e6edf2;border-radius:.34em;overflow:hidden}
+.exChart i,.exLegend span:before {background:var(--series)}
+.exLegend {justify-content:flex-start;gap:1.5em;font-size:.92em}
+.exLegend span:before {content:'';display:inline-block;width:.8em;height:.8em;border-radius:.15em;margin-right:.42em}
+.exTotal {margin:1em 0}
+.exTotal .exRail {margin:.3em 0}
+.exTotal div:last-child {font-size:.9em}
+.exHist {display:grid;grid-template-columns:repeat(7,1fr);gap:.45em;text-align:center;margin-top:1.1em;font-size:min(1em,1.52cqw)}
+.exHist>div {display:flex;flex-direction:column;justify-content:end}
+.exBins {display:flex;justify-content:center;gap:.1em;border-bottom:2px solid #cedae4;margin-bottom:.3em}
+.exBins>div {flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;color:var(--series)}
+.exBins i {width:75%;border-radius:.22em .22em 0 0}
+.exBins b {font-size:.85em;margin-bottom:.2em}
+.labChart.exChart>small {margin-top:1em}
+.labScreen .exChart {font-size:clamp(16px,min(2vw,2.9vh),42px)}
+@container (max-width:560px) {
+  .exHist {grid-template-columns:repeat(4,1fr);font-size:12px;row-gap:1.3em}
+  .exLine {grid-template-columns:1fr auto;font-size:1em;gap:.35em}
+  .exLine .exRail {grid-row:2;grid-column:span 2}
+}
+
+@media (max-width:640px){.teacherScreen .experimentControls nav{grid-template-columns:repeat(2,minmax(0,1fr))}}

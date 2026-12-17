@@ -450,7 +450,7 @@ test('one player with six test bots gets four pairs automatically in all five ro
     assert.equal(new Set(state.pairs.flatMap(p => [p.buyer.id, p.seller.id])).size, 8);
     assert.ok(game.publicStateForPlayer(human.id).me.partner.isBot);
     assert.equal(game.finishRound('teacher').ok, true);
-    assert.equal(game.nextRound().ok, true);
+    if (round < 5) assert.equal(game.nextRound().ok, true); else assert.equal(game.publicStateForTeacher().phase, 'game_over');
   }
 });
 
@@ -655,7 +655,8 @@ test('scenario can be changed after final without resetting connected players', 
 
   assert.equal(game.submitOffer(buyer.id, 80).ok, true);
   assert.equal(game.acceptOffer(seller.id).ok, true);
-  assert.equal(game.nextRound().gameOver, true);
+  assert.equal(game.publicStateForTeacher().phase, 'game_over');
+  assert.equal(game.publicStateForPlayer(buyer.id).phase, 'game_over');
 
   const selected = game.selectScenario('scenario-2');
   assert.equal(selected.ok, true);
@@ -1197,4 +1198,33 @@ test('bot auto-advance can run a full multi-round simulation', () => {
   assert.equal(teacherState.phase, 'game_over');
   assert.equal(teacherState.history.length, 2);
   assert.equal(teacherState.history.every((round) => round.completedPairs === 1), true);
+});
+
+
+test('last round finishes without another command for every scenario and close reason', () => {
+  for (const id of ['dictator','ultimatum','scenario-1','scenario-2','scenario-3','scenario-4','digital-market']) {
+    for (const reason of ['teacher','timer']) {
+      let clock = 1000;
+      const game = createBuyAndSellGame({ now: () => clock });
+      game.selectScenario(id);
+      game.updateSettings({roundsTotal:2});
+      for (const name of ['Анна','Борис']) game.addOrReconnectPlayer({name});
+      assert.ok(game.start().ok);
+      game.finishRound('teacher');
+      assert.equal(game.publicStateForTeacher().phase,'result',id);
+      assert.ok(game.nextRound().ok);
+      if (reason==='timer') {
+        clock=game.publicStateForTeacher().timerEndsAt+1;
+        assert.ok(game.maybeExpireRound());
+      } else assert.ok(game.finishRound().ok);
+      const state=game.publicStateForTeacher();
+      assert.equal(state.phase,'game_over',id);
+      assert.equal(state.history[1].finishReason,reason);
+      assert.equal(state.discussionRounds.length,2);
+      assert.equal(game.publicStateForDashboard().dashboardView,'summary');
+      assert.equal(game.updateDashboardView('lesson'),'lesson');
+      assert.ok(game.nextRound().error);
+      assert.equal(game.publicStateForTeacher().history.length,2);
+    }
+  }
 });

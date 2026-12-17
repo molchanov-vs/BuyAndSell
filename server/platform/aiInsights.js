@@ -394,7 +394,7 @@ function buildEmptyInsight() {
     ],
     teacherActions: [
       'Запустите раунд с игроками или ботами.',
-      'После итогов раунда дождитесь автоматического брифа.'
+      'После последнего раунда дождитесь автоматического брифа.'
     ],
     discussionQuestions: [
       'Какая цена кажется честной для обеих сторон?',
@@ -557,6 +557,7 @@ async function requestOpenAiInsights(snapshot, { apiKey, model, timeoutMs, fetch
                   'Не выдумывай данные: опирайся только на JSON с метриками.',
                   'Если в JSON есть session.aiBrief, следуй его фокусам insights, teacherActions, discussionQuestions и doNotReveal.',
                   'Не раскрывай приватные значения конкретных игроков в советах для класса.',
+                  snapshot.session?.coins===100 ? 'Это раздел 100 монет. Следуй правилам session.rules. Используй только агрегаты. Не приписывай мотивы. Отдельно учитывай незавершённые ходы и ботов.' :
                   'Сфокусируйся на качестве сессии: прибыль, ликвидность, баланс ролей, отказы, стратегия.'
                 ].join(' ')
               }
@@ -603,11 +604,27 @@ async function requestOpenAiInsights(snapshot, { apiKey, model, timeoutMs, fetch
 }
 
 export async function generateAiInsights(state, options = {}) {
-  const snapshot = buildInsightSnapshot(state);
+  const division = state.scenario?.division;
+  const stats = state.intro?.[state.activeScenarioId];
+  const veto = state.activeScenarioId==='ultimatum';
+  const focus = veto ? 'Получатель может отказаться. Сравни отказы и принятые доли.' : 'Получатель не может отказаться. Обсуди добровольный раздел.';
+  const snapshot = division ? {
+    session:{game:state.scenario.shortTitle, rules:focus, coins:100},
+    summary:{roundsPlayed:stats?.rounds || 0,...stats}
+  } : buildInsightSnapshot(state);
   const apiKey = options.apiKey ?? process.env.OPENAI_API_KEY;
   const model = options.model || teacherModel();
   const timeoutMs = Number(process.env.OPENAI_TIMEOUT_MS || options.timeoutMs || 15000);
-  const localInsight = buildLocalInsights(snapshot);
+  const localInsight = division ? {
+    source:'local', severity:'watch', headline:state.scenario.shortTitle+' · раздел 100 монет',
+    observations:[
+      stats?.count ? 'Предложений: '+stats.count+'. Средняя доля партнёра — '+stats.mean+' из 100.' : 'Пока нет предложений.',
+      veto ? 'Отказов: '+(stats?.refused||0)+'. Из-за них потеряно '+100*(stats?.refused||0)+' монет.' : 'Получатель не мог повлиять на решение.'
+    ],
+    teacherActions:[stats?.botPairs?'Включены пары с ботами ('+stats.botPairs+'). Отделите их при обсуждении решений детей.':'Сравните разные причины одного и того же раздела.'],
+    discussionQuestions:[veto?'Как риск отказа изменил твоё предложение?':'Почему люди делятся, если можно оставить всё себе?'],
+    doNotReveal:['Имена и индивидуальные решения участников.']
+  } : buildLocalInsights(snapshot);
 
   if (!apiKey) {
     return {

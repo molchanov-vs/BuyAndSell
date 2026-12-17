@@ -1,0 +1,99 @@
+.teacherScreen .panel.reviewNav { display:grid; gap:12px; padding:16px }
+.reviewNavTop,.reviewNavTop b,.reviewNavTop div,.reviewNav nav,.reviewPersonPicker,.teacherScreen .reviewNav button {
+  display:flex; align-items:center; gap:8px;
+}
+.reviewNavTop { justify-content:space-between }
+.reviewNavTop b { font-size:17px }
+.reviewNav nav { flex-wrap:wrap }
+.teacherScreen .reviewNav button {
+  background:#e9f2ee; color:#14543e; font-weight:730; border:1px solid transparent;
+  padding:10px 12px; border-radius:10px; min-height:42px; font-size:15px; justify-content:center;
+}
+.teacherScreen .reviewNav button[aria-pressed=true] { color:white; background:#086549 }
+.teacherScreen .reviewNav button:hover:not(:disabled) { border-color:#086549 }
+.teacherScreen .reviewNav button:disabled { opacity:.45 }
+.reviewPersonPicker { border-top:1px solid #dfeae5; padding-top:12px; flex-wrap:wrap }
+.reviewPersonPicker select,.rvPrivate select { flex:1; min-width:140px; max-width:100%; min-height:42px; border-radius:10px; padding:6px 12px }
+.rvPrivate summary { font-weight:750; cursor:pointer }
+.rvPrivate select { margin-top:1em }
+.rvChart { --rv-blue:#175d9b; --rv-orange:#9a480b; font-family:var(--type); font-variant-numeric:tabular-nums }
+.labScreen .labChart.rvChart { font-size:clamp(18px,min(2vw,3.2vh),42px); padding:1em 1.3em }
+.labChart.rvChart h2 { margin:.25em 0 .58em; font-size:1.55em; overflow-wrap:anywhere }
+.labChart.rvChart footer { margin-top:.75em; padding-top:.55em }
+.rvChart .rvBuyer { color:var(--rv-blue); --rv-fill:#2773b8 }
+.rvChart .rvSeller { color:var(--rv-orange); --rv-fill:#df852a }
+.rvRail { display:flex; height:.86em; background:#e5edf2; border-radius:.3em; overflow:hidden }
+.rvRail i { background:var(--rv-fill,#08765e) }
+.rvRail i.rvMissed { background:repeating-linear-gradient(115deg,#8296a7 0 4px,#cbd6df 4px 8px) }
+.rvRow,.rvHead { display:grid; align-items:center; column-gap:.65em; line-height:1.2 }
+.rvHead { color:#526781; font-weight:690; padding-bottom:.55em }
+.rvHead>span { font-size:.86em }
+.rvRow { border-top:1px solid #dfe7ef; padding:.54em 0 }
+.rvRow strong { font-size:1.18em; font-weight:820; text-align:right }
+.rvPrice { grid-template-columns:10% 12% 18% 1fr 16%; text-align:center }
+.rvPrice>:first-child { text-align:left }
+.rvPrice>:last-child { text-align:right }
+.rvScale { display:flex; justify-content:space-between }
+.rvRange { position:relative; background:#e2ebf0; height:.27em; border-radius:.5em }
+.rvRange i,.rvRange b { display:block; position:absolute; top:50% }
+.rvRange i { height:.65em; transform:translateY(-50%); background:#72c9af; border-radius:.45em }
+.rvRange b { width:1em; height:1em; transform:translate(-50%,-50%); background:#055e47; border:2px solid white; box-shadow:0 0 0 1px #055e47; border-radius:50% }
+.rvPrice .rvNoPrice { text-align:left; grid-column:3/-1; color:#526781 }
+.rvShares { grid-template-columns:13% 9% 1fr 9% 18% }
+.rvShares.rvHead .rvBuyer { grid-column:2/4 }
+.rvShares.rvHead .rvSeller { justify-self:end; white-space:nowrap }
+.rvShares.rvHead span:last-child { text-align:right }
+.rvShares .rvBuyer { text-align:left }
+.rvRatio { display:grid; align-items:center; grid-template-columns:minmax(0,1fr) 5.2em 3.35em; gap:.6em; text-align:right }
+.rvRatio strong { color:#08664e }
+.rvRate { grid-template-columns:43% 1fr; padding:.94em 0 }
+.rvMarket { grid-template-columns:10% 1fr 1fr; gap:1.5em }
+.rvMarket .rvRatio:last-child { --rv-fill:#5e52ac }
+.rvPerson { grid-template-columns:10% 22% 21% 10% minmax(0,1fr) 3em }
+.rvPerson.rvHead :last-child { grid-column:5/7; text-align:right }
+.rvPeople .rvHead,.rvPeople .rvRow { grid-template-columns:minmax(0,1fr) repeat(var(--n),10%) 10%; text-align:center; gap:.45em }
+.rvPeople .rvRow { padding:.34em 0 }
+.rvPeople :is(.rvRow,.rvHead)>:first-child { text-align:left; overflow-wrap:anywhere }
+.rvPeople :is(.rvRow,.rvHead)>:last-child { text-align:right }
+.rvPeople .rvRow span { border-radius:.34em; font-size:.91em; font-weight:750; padding:.28em 0; white-space:nowrap }
+.rvPeople .rvRow .rvBuyer { background:#e4f2ff }
+.rvPeople .rvRow .rvSeller { background:#ffedd6 }
+.rvChart { container-type:inline-size }
+@container (max-width:740px) {
+  .rvMarket .rvRatio { grid-template-columns:1fr auto; text-align:left }
+  .rvMarket .rvRail { grid-column:1/-1 }
+  .rvPerson { grid-template-columns:10% 24% 22% 10% 1fr 2em; gap:.35em; font-size:.9em }
+  .rvPeople .rvRow,.rvPeople .rvHead { gap:.2em }
+}
+@container (max-width:540px) {
+  .rvPerson,.rvPrice,.rvRate,.rvShares,.rvMarket,.rvPeople { font-size:.83em }
+  .rvPerson { grid-template-columns:11% 1fr 22% 12% 14%; overflow-wrap:anywhere }
+  .rvPerson .rvRail { grid-row:2; grid-column:2/-1; height:.5em }
+  .rvPerson.rvHead :last-child { grid-column:5 }
+  .rvShares { grid-template-columns:15% 11% 1fr 10% 20%; gap:.2em }
+  .rvRate { grid-template-columns:1fr; gap:.55em }
+  .rvPrice { grid-template-columns:13% 14% 20% 1fr 19%; gap:.3em }
+  .rvPeople .rvRow,.rvPeople .rvHead { grid-template-columns:repeat(var(--n),1fr) 12% }
+  .rvPeople :is(.rvRow,.rvHead)>:first-child { grid-column:1/-1; margin-bottom:.2em }
+  .rvMarket { gap:.55em }
+}
+.rvTrend { --axis:8em; margin-top:1em }
+.rvTrend .rvSeries0 { color:#08664e }
+.rvTrend .rvSeries1 { color:#6244b3 }
+.rvTrend[data-training=true] .rvSeries0 { color:var(--rv-blue) }
+.rvTrend[data-training=true] .rvSeries1 { color:var(--rv-orange) }
+.rvTrend>.rvPlot { position:relative; height:8em; margin:1em 0 .65em var(--axis) }
+.rvPlot>div { position:absolute; border-top:1px solid #c6d4dc; width:100% }
+.rvPlot>div span { white-space:nowrap; position:absolute; right:calc(100% + .7em); transform:translateY(-50%); font-size:.8em; color:#526781 }
+.rvPlot svg { position:absolute; width:100%; height:100% }
+.rvTrend i { display:inline-block; width:.8em; height:.8em; background:currentColor; border-radius:50%; margin-right:.45em }
+.rvTrend .rvSeries1 i,.rvTrend i.rvSeries1 { border-radius:0; transform:rotate(45deg); width:.56em; height:.56em; border:1px solid white }
+.rvPlot i { position:absolute; margin:0 0 -.4em -.4em }
+.rvPlot i.rvSeries1 { margin:0 0 -.28em -.28em }
+.rvTrend>div:not(.rvPlot) { display:grid; grid-template-columns:var(--axis) repeat(var(--n),1fr); align-items:center; text-align:center; font-weight:800; padding:.32em 0 }
+.rvTrend>div:not(.rvPlot,.rvAxis) { border-top:1px solid #dfe7ef }
+.rvTrend b { text-align:left; font-size:.9em }
+.rvTrend .rvAxis span:first-child { grid-column:2 }
+.rvTrend .rvAxis { font-size:1em; color:#526781 }
+.rvTrend small { font-size:.78em; font-weight:600 }
+@container (max-width:530px) { .rvTrend { font-size:.78em; --axis:6em } }

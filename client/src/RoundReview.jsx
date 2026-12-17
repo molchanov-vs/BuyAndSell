@@ -6,11 +6,11 @@ import './roundReview.css';
 const number = value => value == null ? '—' : value.toLocaleString('ru-RU', {maximumFractionDigits: 1});
 const gain = value => value > 0 ? '+' + number(value) : '0';
 
-function SplitBar({segments, vertical = false}) {
+function SplitBar({segments}) {
   const total = segments.reduce((sum, item) => sum + item.value, 0);
   return <div className="reviewBar" role="img" aria-label={segments.map(s => s.title + ' — ' + s.value).join(', ')}>
     {segments.map(({kind, value}) => value > 0 &&
-      <div key={kind} data-part={kind} style={{[vertical ? 'height' : 'width']: 100 * value / total + '%'}}/>)}
+      <div key={kind} data-part={kind} style={{width: 100 * value / total + '%'}}/>)}
   </div>;
 }
 
@@ -94,12 +94,33 @@ export function PersonalHistory({history}) {
   </section>;
 }
 
-function PairComparison({pairs}) {
-  return <div className="pairComparison">
-    {pairs.map(pair => <div key={pair.id} className="pairColumn">
-      <SplitBar vertical segments={outcomeSegments({pairs:[pair], totalPairs:1}, 1)}/>
-      <b>{number(pair.deal?.price)}</b>
-    </div>)}
+export function PairBreakdown({pairs}) {
+  if (pairs.length>6) {
+    const mid=Math.ceil(pairs.length/2);
+    return <div className="pairGroups">
+      <PairBreakdown pairs={pairs.slice(0,mid)}/><PairBreakdown pairs={pairs.slice(mid)}/>
+    </div>;
+  }
+  return <div className="pairBreakdown" data-dense={pairs.length>3}>
+    <div className="pairLabels">
+      <span>Пара</span><span>Цена</span>
+      <span className="buyerLabel">Покупатель</span>
+      <span className="sellerLabel">Продавец</span>
+    </div>
+    {pairs.map(({number,deal,totalSurplus}) =>
+      <div className="pairLine" key={number}>
+        <span>№{number}</span>
+        <strong>{deal?.price ?? '—'}</strong>
+        <div className="pairShares">
+          <b className="buyerLabel">{deal?.buyerBenefit ?? 0}</b>
+          {deal ? <SplitBar segments={[
+            {kind:'buyer', title:'Выгода покупателя', value:deal.buyerBenefit},
+            {kind:'seller', title:'Выгода продавца', value:deal.sellerBenefit}
+          ]}/> : <span className="pairMiss">Без сделки · упущено {totalSurplus}</span>}
+          <b className="sellerLabel">{deal?.sellerBenefit ?? 0}</b>
+        </div>
+      </div>
+    )}
   </div>;
 }
 
@@ -109,7 +130,7 @@ export function RoundProjection({state, scenario, product}) {
   const {order, training} = state.scenario;
   const {completedPairs, totalPairs, market, averagePrice} = result;
   const single = training && totalPairs === 1;
-  const comparePairs = training && totalPairs > 1 && totalPairs <= 20 && completedPairs > 0;
+  const comparePairs = training && totalPairs > 1 && totalPairs <= 12;
   const parts = outcomeSegments(result, order);
   const total = parts.reduce((sum, part) => sum + part.value, 0);
   const offered = single && result.pairs[0].firstOffer?.price;
@@ -122,7 +143,7 @@ export function RoundProjection({state, scenario, product}) {
     detail = completedPairs ? 'Общая выгода' : offered != null ? 'Предложенная цена' : 'Предложения не было';
     detailValue = completedPairs ? total : offered;
   }
-  return <main className="stageView roundProjection">
+  return <main className="stageView roundProjection" data-pairs={comparePairs}>
     <div className="stageMark"><ChartColumn/>{scenario} · {state.phase === 'game_over' ? 'Финал · ' : ''}Раунд {result.roundNumber} из {state.settings.roundsTotal}{product}</div>
     <header>
       <h1>{heading}</h1>
@@ -132,8 +153,8 @@ export function RoundProjection({state, scenario, product}) {
     </header>
     <section className="projectionChart">
       {comparePairs ? <>
-        <h2>Цены по парам · Можно было разделить {number(total)} <Coins aria-label="монет"/></h2>
-        <PairComparison pairs={result.pairs}/>
+        <h2>Как разделили выгоду <span>· {result.pairs[0].totalSurplus} монет на пару</span></h2>
+        <PairBreakdown pairs={result.pairs}/>
       </> : <>
         <h2>{training ? (completedPairs === totalPairs ? 'Как разделили выгоду' : 'Возможная выгода в монетах') : market ? 'Участники рынка' : 'Результаты пар'}</h2>
         <SplitBar segments={parts}/>
@@ -142,7 +163,7 @@ export function RoundProjection({state, scenario, product}) {
         {parts.map(({kind,value,title}) => <div data-part={kind} key={kind}>
           <span><i/>{title}</span>
           <strong>{number(value)}</strong>
-          {total > 0 && <small>{number(100 * value / total)}%</small>}
+          {total > 0 && <small>{(100 * value / total).toLocaleString('ru-RU',{maximumFractionDigits:2})}%</small>}
         </div>)}
       </div>
     </section>

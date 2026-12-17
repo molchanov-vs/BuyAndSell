@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { experiments } from './intro.js';
 import { digest } from '@decisionlab/platform/server/tracking/store.js';
 
 const pick=(x,keys)=>Object.fromEntries(keys.map(k=>[k,x?.[k]??null]));
 const date=v=>v?new Date(v).toISOString():null;
 const settings=s=>({...pick(s.settings,['roundsTotal','buyerMax','sellerMin','dealSeconds']),scenario_id:s.scenarioKey,
-  product_id:s.productPulse?.selectedProductId??null});
+  product_id: Object.hasOwn(experiments,s.scenarioKey) ? null : s.productPulse?.selectedProductId??null});
 const actionMethods=new Set(['submitOffer','acceptOffer','rejectOffer','postMarketOffer','acceptMarketOffer','submitProductPulseResponse','submitMarketPulseResponse']);
 const total=(state,actor)=>(state.history||[]).reduce((sum,r)=>sum+(r.market?.deals||r.pairs||[]).reduce((n,p)=>{
   const d=r.market?p:p.deal;
@@ -138,7 +139,7 @@ export function createBuyAndSellTracking({buildId='development'}) {
       row.data.counterparty_participation_id=pair?pid(pair.buyerId===actor?pair.sellerId:pair.buyerId):null;
       row.data.private_limit=pair?(pair.buyerId===actor?pair.buyerMax:pair.sellerMin):market?.value??null;
       row.data.decision_rules=pair?pick(pair,['buyerMax','sellerMin','maxOffers','firstMoverRole','responderRole']):null;
-      row.data.information_visibility=after.scenarioKey==='scenario-1'?'open':'private';
+      row.data.information_visibility=['scenario-1','dictator','ultimatum'].includes(after.scenarioKey)?'open':'private';
       row.data.chosen_value=actions.length?actions.map(a=>({action_id:a.id,type:a.data.type,price:a.data.price??null})):null;
       if(last) {
         row.data.decision_source=member.isBot?'bot':'human';
@@ -155,7 +156,10 @@ export function createBuyAndSellTracking({buildId='development'}) {
         row.data.applied_value=pick(own,['dealSuccess','price','benefit','partnerBenefit','noDealReason']);
         row.data.feedback=pick(own,['dealSuccess','price','benefit','partnerBenefit','noDealReason']);
         row.data.deal_id=after.round.deals?.find(d=>d.buyerId===actor||d.sellerId===actor)?.id??(pair?.deal?`${round.id}:${pair.id}`:null);
-        if(!last){row.data.decision_source='missing';row.data.missing_reason=!row.data.present_at_round_start?'not_present_at_round_start':!p?.connected?'disconnected_no_response':after.round.result.finishReason==='timer'?'timeout':'teacher_forced';row.data.quality_flags.push('not_voluntary_choice');}
+        if (after.scenarioKey==='dictator' && pair?.sellerId===actor) {
+          row.data.decision_source='not_applicable';
+          row.data.missing_reason=null;
+        } else if(!last){row.data.decision_source='missing';row.data.missing_reason=!row.data.present_at_round_start?'not_present_at_round_start':!p?.connected?'disconnected_no_response':after.round.result.finishReason==='timer'?'timeout':'teacher_forced';row.data.quality_flags.push('not_voluntary_choice');}
       }
       row.data.quality_flags=[...new Set(row.data.quality_flags)];
     }

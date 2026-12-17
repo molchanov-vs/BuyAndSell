@@ -19,7 +19,7 @@ export async function createGameServer(options={}) {
     done(null,Boolean(allowed));
   }});
   const platform=await createPlatform({gameId:'buy-and-sell',...options});
-  const game=attachBuyAndSellGame(io,platform,options.aiPartner);
+  const game=attachBuyAndSellGame(io,platform,options.aiPartner,options.aiInsights);
   const origin=()=>publicOrigin||`http://${getLocalIp()}:${server.address()?.port||options.port||3000}`;
   platform.install(app,io,{origin,canReload:game.canReload});
   app.use(express.json({limit:'8kb'}));

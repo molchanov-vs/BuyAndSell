@@ -1,0 +1,82 @@
+/* The tablet keeps its profile and the reserved FreeKiosk corner above the slide. */
+.playerBar:has(.discussionTools) { gap:16px; padding-left:20px }
+.discussionTools { display:flex; gap:8px }
+.discussionTools button {
+  background:var(--paper); color:var(--green); padding:0 16px;
+  border:1px solid #b2cfc0; font-size:17px; gap:6px
+}
+.discussionTools button[aria-pressed=true] { background:var(--green); border-color:var(--green); color:white }
+.tabletDiscussion {
+  --room:calc(100dvh - var(--bar));
+  height:var(--room); overflow:auto; overscroll-behavior:contain;
+  color:white; background:#103d33;
+}
+.tabletDiscussion > main { min-height:var(--room); min-width:0 }
+.tabletDiscussion .roundProjection { padding:3vh 4vw; gap:2vh; --unit:min(1vw,1.52vh) }
+.tabletDiscussion .roundProjection h1 { font-size:clamp(34px,4.6vw,60px); margin:0 }
+.tabletDiscussion .stageMark { flex-wrap:wrap; gap:10px }
+.tabletDiscussion .projectionLegend { flex-wrap:wrap; margin-top:2vh }
+.tabletDiscussion .reviewQuestion { padding-top:2vh }
+.tabletDiscussion .labScreen { padding:10px 12px; grid-template-columns:minmax(0,1fr) }
+.tabletDiscussion .labScreen .labChart {
+  padding:1em 1.25em; font-family:var(--type); font-size:clamp(19px,2vw,26px);
+  color:#112b42; overflow-wrap:anywhere;
+}
+.tabletDiscussion .labChart h2 { margin:.25em 0 .6em; font-size:1.55em }
+.tabletDiscussion .labChart footer { margin-top:.75em; padding-top:.55em }
+.tabletDiscussion .labRow { margin:.6em 0 }
+.tabletDiscussion .labChart :is(p,small,.labTag,.introLegend) { font-size:.9em }
+.tabletDiscussion .labChart .labHeat .orange { background:#ae4b0d }
+.tabletDiscussion .labChart .labHeat .gray { background:#526781 }
+.tabletDiscussion .exHist { font-size:.9em }
+.tabletDiscussion .exBins b { font-size:1em; white-space:nowrap }
+.tabletDiscussion .dashboardScreen { padding:16px; grid-template-columns:minmax(0,1fr) }
+.tabletDiscussion .dashboardScreen :is(.dashboardSummary,.dashboardBlock,.pulseDashboard) { min-width:0; grid-template-columns:minmax(0,1fr) }
+.tabletDiscussion .dashboardScreen .muted { color:#c1dfd7 }
+.tabletDiscussion .dashboardKpiGrid { grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr)) }
+.tabletDiscussion .pulseDashboardHeader h1 { font-size:clamp(28px,3.8vw,48px); line-height:1.12 }
+.tabletDiscussion .pulseDashboardHeader { grid-template-columns:minmax(0,1fr) auto; align-items:center }
+.tabletDiscussion .pulseBigBar { grid-template-columns:minmax(160px,1fr) minmax(0,1fr) auto }
+.tabletDiscussion .pulseBigBars { gap:8px }
+.tabletDiscussion .pulseDashboard { gap:14px }
+.tabletDiscussion .productPriceBigPanel { padding:16px; gap:12px; grid-template-columns:auto 1fr; align-items:center }
+.tabletDiscussion .productPriceBigPanel :is(.eyebrow,.productPriceMetricGrid) { grid-column:1/-1 }
+.tabletDiscussion .productPriceBigPanel h2 { font-size:28px; line-height:1.15 }
+.tabletDiscussion .productPriceHeroImage { width:80px; aspect-ratio:1.75 }
+.tabletDiscussion .productPriceMetricGrid div { padding:12px; gap:4px }
+.tabletDiscussion .productPriceMetricGrid span { text-transform:none; font-size:16px; color:#c1dfd7 }
+.tabletDiscussion .productPriceMetricGrid strong { font-size:22px }
+.tabletDiscussion .productWinnerPanel strong { font-size:clamp(28px,3vw,44px); overflow-wrap:anywhere }
+.tabletDiscussion .productWinnerImage { width:min(24vw,180px) }
+.tabletDiscussion .labMarket svg { max-height:43vh }
+@container (max-width:840px) {
+  .tabletDiscussion .exHist { grid-template-columns:repeat(4,1fr); row-gap:1em }
+}
+@media (max-width:1150px) {
+  .playerBar:has(.discussionTools) .deskBrand b { display:none }
+}
+@media (max-width:940px) {
+  .playerBar:has(.discussionTools) { gap:10px; padding-left:12px }
+  .playerBar:has(.discussionTools) .deskBrand { display:none }
+  .discussionTools button { font-size:16px; padding:0 10px }
+  .tabletDiscussion .labRow { display:grid; grid-template-columns:1fr auto; gap:.3em; font-size:1em }
+  .tabletDiscussion .labRow :is(div,strong) { width:auto }
+  .tabletDiscussion .labRow .labTrack { grid-column:1/-1; grid-row:2; height:.72em }
+  .tabletDiscussion .labMarket { grid-template-columns:1fr }
+}
+@media (max-width:624px) {
+  .playerDesk:has(.discussionTools) { --bar:116px }
+  .playerBar:has(.discussionTools) { display:grid; grid-template-columns:1fr auto; grid-template-rows:54px auto; gap:0; padding:0 12px 6px }
+  .playerBar:has(.discussionTools) .deskProfile { grid-row:1; grid-column:2; margin-right:var(--widget-width); max-width:32vw }
+  .playerBar:has(.discussionTools):has(.tradeWallet) { grid-template-columns:1fr auto auto; column-gap:8px }
+  .playerBar:has(.discussionTools) .tradeWallet { grid-row:1; grid-column:2 }
+  .playerBar:has(.discussionTools) .tradeWallet + .deskProfile { grid-column:3 }
+  .discussionTools { grid-row:2; grid-column:1/-1; justify-content:space-between }
+  .tabletDiscussion .introBars { font-size:.8em; min-width:27em }
+  .tabletDiscussion .labChart { overflow-x:auto }
+}
+@media (max-width:540px) {
+  .discussionTools button { padding:0 7px; font-size:14px }
+  .tabletDiscussion .labScreen .labChart { padding:.7em }
+  .tabletDiscussion .labChart .exHist { grid-template-columns:repeat(2,1fr) }
+}

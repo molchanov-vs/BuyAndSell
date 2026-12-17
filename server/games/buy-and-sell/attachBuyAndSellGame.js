@@ -8,21 +8,26 @@ import { generateAiInsights } from '../../platform/aiInsights.js';
 import { moderateMarketPulseText } from '../../platform/marketPulseModeration.js';
 
 const uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value);
-export function attachBuyAndSellGame(io, platform, partnerOptions) {
+export function attachBuyAndSellGame(io, platform, partnerOptions, insightOptions) {
   const engine=createBuyAndSellGame();
   const adapter=createBuyAndSellTracking({buildId:platform.buildId});
   const students=new Map(), teachers=new Set(), dashboards=new Set();
   // PlayerGate connects here even before sign-in. A tab is not a player or a registered device.
   const screens=io.of('/tablets');
-  function publishScreens() {
+  function publishTeachers() {
     if(closed)return;
     for(const id of teachers)io.to(id).emit('state',stateFor('teacher'));
   }
   screens.on('connection',socket=>{
-    publishScreens();
-    socket.once('disconnect',publishScreens);
+    publishTeachers();
+    socket.once('disconnect',publishTeachers);
   });
-  let recording=null,bots,closed=false,latestInsights=null,pendingInsights=null;
+  let recording=null,bots,closed=false;
+  // Only the most recent completed round is relevant. The two experiment
+  // filters have separate results, neither of which belongs in public state.
+  const briefs=new Map();
+  let resolvedRoundId=null, automaticRoundId=null;
+  const filterFor=state=>state.scenario.division ? state.includeIntroBots : null;
   const game=new Proxy(engine,{get(target,key){
     const fn=target[key];if(typeof fn!=='function') return fn;
     if(String(key).startsWith('public')||['snapshot','restore','logContext'].includes(key)) return fn;
@@ -31,32 +36,66 @@ export function attachBuyAndSellGame(io, platform, partnerOptions) {
   const coordinator=createCoordinator({engine,adapter,store:platform.tracking,onState:publish});
   function stateFor(kind,actor) {
     const state=kind==='teacher'?{...game.publicStateForTeacher(),bots:bots?.publicState(),playerScreenCount:screens.sockets.size}:kind==='dashboard'?game.publicStateForDashboard():game.publicStateForPlayer(actor);
+    if(kind==='teacher') {
+      const brief=briefs.get(filterFor(state));
+      state.aiInsights=brief?.result ?? null;
+      state.aiLoading=Boolean(brief?.loading);
+    }
     return {...state,tracking:{...coordinator.status(),context:adapter.context(actor)}};
   }
   function publish() {
     if(closed)return;
     if(coordinator.status().paused)aiPartner.cancel();
-    else bots?.handleStateChanged();
-    for(const id of teachers)io.to(id).emit('state',stateFor('teacher'));
+    else {
+      syncBriefs();
+      bots?.handleStateChanged();
+    }
+    publishTeachers();
     for(const id of dashboards)io.to(id).emit('state',stateFor('dashboard'));
     for(const [id,actor] of students)io.to(id).emit('state',stateFor('player',actor));
-    if(teachers.size&&['result','game_over'].includes(engine.snapshot().phase))requestInsights().catch(()=>{});
   }
-  async function requestInsights(target=null,force=false) {
+  // The coordinator publishes after the final result has been committed.
+  // Reference equality is unreliable because every command restores a clone.
+  function syncBriefs() {
+    const {phase}=engine.logContext();
+    if(phase===PHASES.LOBBY) {
+      briefs.clear();
+      resolvedRoundId=automaticRoundId=null;
+      return;
+    }
+    if(phase!==PHASES.RESULT && phase!==PHASES.GAME_OVER) return;
+    const {round_id:roundId}=adapter.context();
+    if(roundId!==resolvedRoundId) {
+      briefs.clear();
+      resolvedRoundId=roundId;
+    }
+    if(phase===PHASES.GAME_OVER && roundId && automaticRoundId!==roundId) {
+      automaticRoundId=roundId;
+      void requestInsights(true);
+    }
+  }
+
+  async function requestInsights(automatic) {
     const state=game.publicStateForTeacher();
-    if(!state.history?.length)return;
-    const key=`${state.sessionId}:${state.activeScenarioId}:${state.history.length}`;
-    const send=(event,payload)=>{for(const id of target?[target]:teachers)io.to(id).emit(event,payload);};
-    if(latestInsights?.briefKey===key&&!force){if(target)send('ai_insights',latestInsights);return;}
-    if(pendingInsights===key)return;
-    pendingInsights=key;send('ai_insights_loading',{});
+    const round=state.history.at(-1);
+    if(!round) return;
+    const filter=filterFor(state);
+    const previous=briefs.get(filter);
+    if(previous?.loading) return;
+    const brief={loading:true,result:previous?.result};
+    briefs.set(filter,brief);
+    if(!automatic) publishTeachers();
+    for(const id of teachers) io.to(id).emit('ai_insights_loading',{automatic});
     try {
-      const result=await generateAiInsights(state);
-      const current=game.publicStateForTeacher();
-      if(closed||`${current.sessionId}:${current.activeScenarioId}:${current.history.length}`!==key)return;
-      latestInsights={...result,briefKey:key,automatic:!force,roundNumber:state.roundNumber,historyCount:state.history.length};
-      send('ai_insights',latestInsights);
-    }finally{if(pendingInsights===key)pendingInsights=null;}
+      const result=await generateAiInsights(state,insightOptions);
+      brief.result={...result,automatic,roundNumber:round.roundNumber,historyCount:state.history.length};
+    } catch {
+      brief.result={headline:'Не удалось подготовить анализ. Повторите запрос.',status:'fallback',automatic};
+    }
+    brief.loading=false;
+    if(closed || briefs.get(filter)!==brief || filterFor(game.publicStateForTeacher())!==filter) return;
+    publishTeachers();
+    for(const id of teachers) io.to(id).emit('ai_insights',brief.result);
   }
   function run(command,fn,onCommit,authorize) {
     const calls=[];
@@ -124,7 +163,7 @@ export function attachBuyAndSellGame(io, platform, partnerOptions) {
         if(!await platform.auth.authenticate(teacherToken(socket)))return socket.emit('teacher_auth_error',{message:'Войдите в панель ведущего.'});
         teachers.add(socket.id);
         await run({type:'teacher_settings_reload'},()=>game.reloadSettingsFromFile());
-        socket.emit('state',stateFor('teacher'));requestInsights(socket.id).catch(()=>{});
+        socket.emit('state',stateFor('teacher'));
       }catch{socket.emit('teacher_auth_error',{message:'Хранилище недоступно.'});}
     });
     socket.on('join_dashboard',()=>{dashboards.add(socket.id);socket.emit('state',stateFor('dashboard'));});
@@ -133,7 +172,8 @@ export function attachBuyAndSellGame(io, platform, partnerOptions) {
     });
     const commands={
       teacher_settings:p=>game.updateSettings(p),teacher_scenario:p=>game.selectScenario(p.scenarioId),
-      teacher_dashboard_view:p=>game.updateDashboardView(p.view),teacher_dashboard_analytics_view:p=>game.updateDashboardAnalyticsView(p.view),
+      teacher_intro_bots:p=>game.setIntroBots(p.enabled),
+      teacher_dashboard_view:p=>game.updateDashboardView(p.view,p.chart),teacher_dashboard_analytics_view:p=>game.updateDashboardAnalyticsView(p.view),
       teacher_product_vote_start:()=>game.startProductVote(),teacher_product_price_start:p=>game.startProductPriceQuestion(p.step),
       teacher_product_pulse_close:()=>game.closeProductPulseStep(),teacher_product_select:p=>game.selectProductPulseProduct(p.productId),
       teacher_product_dashboard_view:p=>game.updateProductPulseDashboardView(p.view),teacher_product_pulse_settings:p=>game.updateProductPulseSettings(p),
@@ -165,8 +205,9 @@ export function attachBuyAndSellGame(io, platform, partnerOptions) {
     }:null);
     socket.on('teacher_ai_insights',async()=>{
       try{if(await authorized(socket,'teacher'))return;
-        await requestInsights(socket.id,true);
-      }catch{socket.emit('join_error',{message:'Не удалось подготовить анализ.'});}
+        if(!game.publicStateForTeacher().history.length) return socket.emit('ai_insights_error',{message:'Дождитесь итогов раунда.'});
+        await requestInsights(false);
+      }catch{socket.emit('ai_insights_error',{message:'Не удалось подготовить анализ. Повторите запрос.'});}
     });
     socket.on('disconnect',()=>{
       if(closed)return;
